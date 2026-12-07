@@ -20,6 +20,11 @@ export const verifyFilesSchema = {
   type: 'array', maxItems: 20, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 1024 },
   description: 'Fixer follow-up only: optional read-only candidate paths. Omit for discovery. Leave files unset to keep the original write scope.'
 };
+export function validReplaceFiles(role, paths) {
+  return ['fixer','designer'].includes(role) && Array.isArray(paths) && paths.length <= 9 &&
+    new Set(paths).size === paths.length && paths.every(name =>
+      typeof name === 'string' && /^[\p{L}\p{N}_][\p{L}\p{N}_. -]{0,119}$/u.test(name));
+}
 export function validFixerPaths(paths) {
   return Array.isArray(paths) && paths.length <= verifyFilesSchema.maxItems &&
     new Set(paths).size === paths.length && paths.every(path => typeof path === 'string' && path.length <= 1024 &&
@@ -68,6 +73,14 @@ export const writerDescription = 'Writers: edit up to 20 existing tracked UTF-8 
 
 // 只把本地识别的失败类别带入面板，原始异常可能含路径或进程输出。
 export const writerErrors = Object.freeze({
+  direct_invalid:'执行计划或输入不符合普通目录文本任务的要求。',
+  direct_denied:'本机用户拒绝本轮执行。',
+  direct_expired:'本轮执行授权已过期。',
+  direct_changed:'文件在执行期间发生变化，已停止写回。',
+  direct_exists:'输出名称已存在，请选择新的文件名。',
+  direct_execution_failed:'脚本执行失败，请核对命令退出状态。',
+  direct_missing_output:'脚本未生成全部声明的 UTF-8 文本输出。',
+  workspace_busy:'同一工作区或父子目录已有写入任务，请待其结束后重试。',
   candidate_stale: '候选已换版或已有审批决定，请读取最新状态。',
   candidate_file_missing: '指定文件不在该候选的普通文件中。',
   invalid_verification_input: '补验需要候选中的合规文本文件和有效的检查程序。',

@@ -348,6 +348,7 @@ test('history CLI opt-in, manual neutral, signed metadata, replay/forgery reject
     mkdirSync(p, { mode: 0o700 });
   execFileSync('git', ['init','-q',root]);
   for (const name of ['cli','runtime','lifecycle-probe','pane-replay','live-read','durable-pane','preset-control','model-catalog','account-status']) cpSync(resolve(`plugin/global/${name}.mjs`), join(pkg,`plugin/global/${name}.mjs`));
+  cpSync(resolve('backend/workspace-policy.mjs'), join(pkg,'backend/workspace-policy.mjs'));
   cpSync(resolve('backend/chatgpt-login.mjs'), join(pkg,'backend/chatgpt-login.mjs'));
   cpSync(resolve('backend/scoped-preset-editor.mjs'), join(pkg,'backend/scoped-preset-editor.mjs'));
   cpSync(resolve('backend/team-template-store.mjs'), join(pkg,'backend/team-template-store.mjs'));

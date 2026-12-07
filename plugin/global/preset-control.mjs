@@ -66,17 +66,17 @@ const supports = (catalog, binding, siwc) => catalog.models.some(m =>
   (binding.effort === undefined || Array.isArray(m.efforts) && m.efforts.includes(binding.effort)));
 // Memory-only capabilities. Metadata is convenience binding, not protection
 // against a malicious same-uid MCP client forging host metadata.
-export function createPresetControl({ roots, stateDir, model, modelPolicy = 'pinned', codexBin, codexHome, siwcController, resolveOwner, pendingEnrollment, pendingStore, now = Date.now, ttlMs = 120000 }) {
+export function createPresetControl({ roots, rootAllowed, stateDir, model, modelPolicy = 'pinned', codexBin, codexHome, siwcController, resolveOwner, pendingEnrollment, pendingStore, now = Date.now, ttlMs = 120000 }) {
   if (!['pinned', 'account-catalog'].includes(modelPolicy)) reject();
   const editorFor = binding => createScopedPresetEditor({ project: binding.root, stateDir, conversationId: binding.conversationId,
     ...(modelPolicy === 'pinned' && !binding.configOnly ? { model } : {}) });
   const library = installedTemplateLibrary(stateDir, model);
   const entries = new Map(), enrolled = new Map(), templateEntries = new Map();
   function projectFor(meta) {
-    if (roots.length === 1) return roots[0];
+    if (!rootAllowed && roots.length === 1) return roots[0];
     const owner = identity(meta)?.owner;
     const project = owner && (enrolled.get(owner)?.root ?? resolveOwner?.(owner)?.project);
-    return roots.includes(project) ? project : undefined;
+    return (rootAllowed?.(project) ?? roots.includes(project)) ? project : undefined;
   }
   let closed = false;
   const fingerprint = meta => {
@@ -94,7 +94,7 @@ export function createPresetControl({ roots, stateDir, model, modelPolicy = 'pin
     let catalogMeta;
     let initialTeam;
     try {
-      const project = roots.includes(binding?.root) ? binding.root : projectFor();
+      const project = (rootAllowed?.(binding?.root) ?? roots.includes(binding?.root)) ? binding.root : projectFor();
       const catalog = library.list();
       catalogMeta = { 'gg/templateCatalog': catalog };
       if (project && !editor.hasConversationState()) {
@@ -203,7 +203,7 @@ export function createPresetControl({ roots, stateDir, model, modelPolicy = 'pin
     // Invoke only after a successful fresh signed history dispatch. Never enroll
     // from a manual launch, durable replay, or observer lease.
     enroll(scope, meta) {
-      if (closed || !roots.includes(scope.root)) reject();
+      if (closed || !(rootAllowed?.(scope.root) ?? roots.includes(scope.root))) reject();
       const id = fingerprint(meta);
       if (id.owner !== scope.conversationId.toLowerCase()) reject();
       const previous = enrolled.get(id.owner);
@@ -223,7 +223,7 @@ export function createPresetControl({ roots, stateDir, model, modelPolicy = 'pin
       } else {
         const resolved = resolveOwner?.(id.owner);
         if (!resolved || resolved.configOnly !== true || resolved.conversationId !== id.owner ||
-            typeof resolved.project !== 'string' || !resolved.project.startsWith('/')) reject();
+            typeof resolved.project !== 'string' || !resolved.project.startsWith('/') || (rootAllowed && !rootAllowed(resolved.project))) reject();
         binding = { root: resolved.project, conversationId: resolved.conversationId, configOnly: true };
       }
       return result(editorFor(binding), id, undefined, binding);

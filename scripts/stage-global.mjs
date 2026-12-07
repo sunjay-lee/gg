@@ -9,19 +9,19 @@ export const globalFiles = [
   'plugin/global/ACCOUNT-STATUS.md',
   ...['dispatch-binding', 'conversation-dispatch', 'conversation-tool-dispatch', 'conversation-run-router', 'team-history', 'scoped-preset-editor', 'preset-owner-registry', 'team-template-store', 'chatgpt-login'].map(n => `backend/${n}.mjs`),
   ...['account-store', 'authorization', 'tokens', 'loopback', 'models', 'inference', 'session-controller', 'control-page'].map(n => `backend/siwc-${n}.mjs`),
-  'backend/pending-team-config.mjs', 'backend/explorer-app-server.mjs', 'backend/explorer-project.mjs',
+  'scripts/workspace-policy.mjs', 'backend/workspace-policy.mjs', 'backend/pending-team-config.mjs', 'backend/explorer-app-server.mjs', 'backend/explorer-project.mjs',
   ...['roles', 'presets', 'background-client', 'server', 'siwc-run'].map(n => `plugin/mcp/${n}.mjs`),
   ...['runtime', 'cli', 'lifecycle-probe', 'pane-replay', 'live-read', 'durable-pane', 'preset-control', 'model-catalog', 'account-status'].map(n => `plugin/global/${n}.mjs`),
 ];
 const fixerFiles = [
-  'backend/candidate-evidence.mjs','scripts/review-checkpoint.mjs', 'scripts/maintenance.mjs',
+  'backend/external-work.mjs','backend/direct-work.mjs','backend/workspace-lock.mjs','backend/candidate-evidence.mjs','scripts/review-checkpoint.mjs', 'scripts/maintenance.mjs',
   ...['operation-store', 'maintenance-preflight', 'maintenance-execution', 'prepare-revert',
     'scoped-fixer', 'fixer-verifications', 'task-store', 'review-packet', 'review-result', 'run-review'].map(n => `backend/${n}.mjs`),
 ];
 export function stageGlobal(dest, config, finalDest = dest, source = fileURLToPath(new URL('../', import.meta.url)), { experimentalTaskPane = false, experimentalTeamHistory = false, pluginAccount = false } = {}) {
   if (typeof experimentalTaskPane !== 'boolean' || typeof experimentalTeamHistory !== 'boolean' || (experimentalTaskPane && experimentalTeamHistory)) throw Error('Select at most one experimental pane (boolean)');
   const selectorMode = pluginAccount && experimentalTeamHistory;
-  const actions = ['team_run', 'team_status', 'team_continue', ...(experimentalTeamHistory ? ['team_history'] : []), ...(pluginAccount ? ['team_explorer_wait','team_explorer_cancel'] : [])];
+  const actions = ['team_run', 'team_status', 'team_continue', ...(experimentalTeamHistory ? ['team_history'] : []), ...(pluginAccount ? ['team_explorer_wait','team_explorer_cancel','team_external'] : [])];
   rejectSymlinks(dest);
   if (lstatExists(dest)) throw Error('Stage destination exists');
   mkdirSync(dest, { recursive: true, mode: 0o700 });
@@ -46,7 +46,6 @@ export function stageGlobal(dest, config, finalDest = dest, source = fileURLToPa
   }
   const manifest = JSON.parse(readFileSync(join(source, 'plugin/plugin.json')));
   manifest.name = globalName;
-  manifest.description = 'Conversation-scoped Agent Team routing and isolated Fixer candidates';
   manifest.logo = 'assets/logo.svg';
   writeFileSync(join(dest, 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n');
   const args = [join(resolve(finalDest), 'plugin/global/cli.mjs'), 'mcp', '--config', resolve(config)];

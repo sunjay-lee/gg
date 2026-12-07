@@ -10,7 +10,11 @@ const exec = promisify(execFile);
  * human authentication, or protection against malicious Git configuration.
  * Never replay, infer attribution after interruption, or automatically roll back.
  */
-export async function executeMaintenance({ taskStore, operationStore, request, confirmExecution }) {
+export async function executeMaintenance(options) {
+  const {withWorkspaceLock} = await import('./workspace-lock.mjs');
+  return withWorkspaceLock(options.request.project, () => executeLocked(options));
+}
+async function executeLocked({ taskStore, operationStore, request, confirmExecution }) {
   const keys = ['requestKey', 'action', 'taskId', 'commonGitDir', 'worktreeGitDir',
     'project', 'branch', 'expectedOld', 'targetOid'];
   const binding = Object.freeze(Object.fromEntries(keys.map(key => [key, request[key]])));

@@ -1,7 +1,7 @@
 // Git 只负责枚举工作树路径；读取使用逐级固定的目录描述符，避免链接跨出工程。
 import { execFile } from 'node:child_process';
 import { constants as fs } from 'node:fs';
-import { open, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { open, mkdtemp, mkdir, writeFile, rm, opendir, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -9,12 +9,13 @@ import { promisify } from 'node:util';
 
 const runFile = promisify(execFile);
 const maxFile = 2 * 1024 * 1024;
-function allowed(path) {
+export function allowedProjectPath(path) {
   return typeof path === 'string' && path.length <= 4096 && !/[\\\p{Cc}]/u.test(path)
-    && path.split('/').every(part => part && !part.startsWith('.') && !['node_modules','vendor'].includes(part))
-    && !/secret|credential|token|password|\.pem$|\.key$/i.test(path);
+    && path.split('/').every(part => part && !part.startsWith('.') && !['node_modules','vendor','__pycache__','venv'].includes(part))
+    && !/secret|credential|token|password|api[_-]?key|(?:^|\/)id_(?:rsa|ed25519|ecdsa|dsa)(?:$|\.)|\.pem$|\.key$/i.test(path);
 }
-async function bytesAt(root,path) {
+export async function bytesAt(root,path) {
+  if (!allowedProjectPath(path)) throw Error('Invalid project path');
   const parts = path.split('/');
   const directory = fs.O_DIRECTORY | fs.O_NOFOLLOW;
   let handle = await open(root, directory);
@@ -97,6 +98,49 @@ export const projectTools = [
   tool('search_text','Find literal text in project files under an optional directory. Results have paths and line numbers. Continue with nextFile.',{query:string,path:string,offset:integer},['query']),
   tool('read_file','Read numbered lines of a project text file, starting at line 1 by default. Continue with nextLine. For a clipped line, pass that line and its nextColumn (zero based).',{path:string,column:integer,line:{type:'integer',minimum:1}},['path']),
 ];
+export async function projectPaths(root,signal) {
+  if (process.env.GG_CURRENT_WORKSPACE !== '1' || (await import('./workspace-policy.mjs')).workspaceKind(root)==='git_root') {
+    const {stdout} = await runFile('/usr/bin/git',['--no-optional-locks','-c','core.fsmonitor=false','ls-files','--cached','--others','--exclude-standard','-z'],
+      {cwd:root,signal,maxBuffer:32*1024*1024,env:{PATH:'/usr/bin:/bin',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}});
+    return {truncated:false, paths:[...new Set(stdout.split('\0').filter(allowedProjectPath))].sort()};
+  }
+  const paths=[];
+  let visited=0, truncated=false;
+  async function walk(handle,prefix,depth) {
+    const dir = await opendir('/proc/self/fd/'+handle.fd);
+    for await (const entry of dir) {
+      signal?.throwIfAborted();
+      if (++visited>10000) {truncated=true;break;}
+      const path=prefix+entry.name;
+      if(!allowedProjectPath(path)) continue;
+      if(entry.isFile()) paths.push(path);
+      if(entry.isDirectory()) {
+        if(depth>=16){truncated=true;continue;}
+        const child=await open('/proc/self/fd/'+handle.fd+'/'+entry.name,fs.O_DIRECTORY|fs.O_NOFOLLOW);
+        try { await walk(child,path+'/',depth+1); } finally {await child.close();}
+      }
+    }
+  }
+  const handle=await open(root,fs.O_DIRECTORY|fs.O_NOFOLLOW);
+  try {await walk(handle,'',1);} finally {await handle.close();}
+  return {paths:paths.sort(),truncated};
+}
+// 未枚举的路径只查询链接本身，不跟随到工作区之外。
+async function hasLink(root,path) {
+  let handle=await open(root,fs.O_DIRECTORY|fs.O_NOFOLLOW);
+  try {
+    const parts=path.split('/');
+    for(const [i,name] of parts.entries()){
+      const entry='/proc/self/fd/'+handle.fd+'/'+name;
+      if((await lstat(entry)).isSymbolicLink())return true;
+      if(i<parts.length-1){
+        const next=await open(entry,fs.O_DIRECTORY|fs.O_NOFOLLOW);
+        await handle.close();handle=next;
+      }
+    }
+    return false;
+  } finally {await handle.close();}
+}
 export async function inspectProject(root,call,signal) {
   const spec = projectTools.find(t => t.name === call.name);
   if (!spec) throw Error('Unknown Explorer tool');
@@ -105,14 +149,14 @@ export async function inspectProject(root,call,signal) {
     if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(k=>!Object.hasOwn(spec.parameters.properties,k)))
       throw Error();
     const path = args.path ?? '.';
-    if (path !== '.' && !allowed(path)) throw Error();
+    if (path !== '.' && !allowedProjectPath(path)) throw Error();
     const offset = args.offset ?? 0, line = args.line ?? 1;
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(line) || line < 1) throw Error();
-    const {stdout} = await runFile('/usr/bin/git',['--no-optional-locks','-c','core.fsmonitor=false','ls-files','--cached','--others','--exclude-standard','-z'],
-      {cwd:root,signal,maxBuffer:32*1024*1024,env:{PATH:'/usr/bin:/bin',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}});
-    const paths = [...new Set(stdout.split('\0').filter(allowed))].sort();
+    const {paths,truncated} = await projectPaths(root,signal);
     if (call.name === 'verify_python') return await verifyPython(args,paths,file => bytesAt(root,file),signal);
     if (call.name === 'read_file') {
+      if (process.env.GG_CURRENT_WORKSPACE==='1' && await hasLink(root,path))
+        return {error:'workspace_symlink_rejected: request the real data file through the supervisor if external access is needed.'};
       if (!paths.includes(path)) throw Error();
       const lines = await textAt(root,path);
       if (!lines) throw Error();
@@ -129,7 +173,7 @@ export async function inspectProject(root,call,signal) {
     const scoped = paths.filter(p=>p.startsWith(prefix));
     if (call.name === 'list_directory') {
       const entries=[...new Set(scoped.map(p=>p.slice(prefix.length).replace(/\/.*/,'/')))];
-      return {entries:entries.slice(offset,offset+80),nextOffset:offset+80<entries.length?offset+80:null};
+      return {...(truncated?{truncated:true}:{}),entries:entries.slice(offset,offset+80),nextOffset:offset+80<entries.length?offset+80:null};
     }
     if (typeof args.query!=='string' || !args.query.length || args.query.length>512) throw Error();
     const matches=[];
@@ -146,7 +190,7 @@ export async function inspectProject(root,call,signal) {
       if (hits.length) matches.push({path:scoped[i],hits});
       if (matches.length>=12) { i++; break; }
     }
-    return {matches,nextFile:i<scoped.length?i:null};
+    return {...(truncated?{truncated:true}:{}),matches,nextFile:i<scoped.length?i:null};
   } catch (error) {
     if (signal?.aborted) throw error;
     return {error:'Unavailable path, unsupported text file, or invalid arguments. List the parent directory or narrow the search.'};

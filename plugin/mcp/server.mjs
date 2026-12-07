@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { backgroundRead } from './background-client.mjs';
 import { presetStore } from './presets.mjs';
-import { writerErrors, writerDescription, supportsBackgroundWait, roleIds, requiredRoleIds, validVerifyFiles, verifyFilesSchema, validReviewTarget, reviewTargetSchema, bindingSchema, roleGuidance, evidenceFeedback } from './roles.mjs';
+import { writerErrors, writerDescription, supportsBackgroundWait, roleIds, requiredRoleIds, validReplaceFiles, validVerifyFiles, verifyFilesSchema, validReviewTarget, reviewTargetSchema, bindingSchema, roleGuidance, evidenceFeedback } from './roles.mjs';
 import { runScopedSiwc, ScopedInputLimit, activeInstructions } from './siwc-run.mjs';
 
 const root = realpathSync(process.env.AGENT_TEAM_PROJECT_ROOT || process.cwd());
@@ -73,6 +73,8 @@ function snapshotPath(name) {
     if (['ENOENT', 'ENOTDIR'].includes(error.code)) throw new MissingSnapshotFile();
     throw error;
   }
+  if (process.env.GG_CURRENT_WORKSPACE === '1' &&
+      (path !== resolve(root,name) || statSync(path).nlink !== 1)) throw Error('Snapshot requires an unlinked workspace file');
   const rel = relative(root, path);
   if (rel.startsWith('..') || isAbsolute(rel) || unsafe(rel)) throw new Error('Snapshot path escapes trusted project, resolves to sensitive path, or is not a file');
   if (!statSync(path).isFile()) throw new MissingSnapshotFile();
@@ -218,7 +220,7 @@ function status(id) {
   }
 }
 async function run(args, continuing = false) {
-  if (Object.keys(args).some(k => !['goal', 'role', 'auto_route', 'files', 'candidate', ...(continuing ? ['job_id','amend','verify_files'] : ['title','implementation'])].includes(k))) throw new Error('Unexpected argument; project is host configured, not task selectable');
+  if (Object.keys(args).some(k => !['goal', 'role', 'auto_route', 'files', 'replace_files', 'candidate', ...(continuing ? ['job_id','amend','verify_files'] : ['title','implementation','delivery'])].includes(k))) throw new Error('Unexpected argument; project is host configured, not task selectable');
   if ('amend' in args && typeof args.amend !== 'boolean') throw Error('Invalid amend flag');
   if (Object.hasOwn(args, 'title') && !validTitle(args.title)) throw new Error('title must be a nonblank single-line string of at most 80 characters');
   if (typeof args.goal !== 'string' || !args.goal.trim() || args.goal.length > 16000) throw new Error('goal must be 1–16000 characters');
@@ -235,11 +237,21 @@ async function run(args, continuing = false) {
   if ('verify_files' in args && !validVerifyFiles(role, args.verify_files)) throw Error('Invalid Fixer verification hints');
   const previous = continuing ? status(args.job_id) : null;
   const writer = role === 'fixer' || (role === 'designer' && (args.implementation || previous?.implementation));
-  const reviewer = writer && !continuing ? panelPresets.binding('reviewer') : null;
+  const kind = writer && process.env.GG_CURRENT_WORKSPACE === '1'
+    ? (await import('../../backend/workspace-policy.mjs')).workspaceKind(root) : null;
+  const delivery = previous ? previous.delivery ?? 'candidate' : args.delivery ?? (kind && kind !== 'git_root' ? 'direct' : 'candidate');
+  const direct = writer && delivery === 'direct';
+  if (args.replace_files !== undefined && (!direct || !validReplaceFiles(role, args.replace_files))) throw Error('Invalid direct replacement scope');
+  if (args.delivery && (!writer || !['direct','candidate'].includes(args.delivery))) throw Error('Invalid implementation delivery');
+  if (direct && !kind || writer && !direct && kind && kind !== 'git_root') {
+    return { dispatch:'configuration_required',started:false,role,
+      instructions:'普通目录支持工作区内直接执行；隔离候选需要打开 Git 工作树根目录。' };
+  }
+  const reviewer = writer && !direct && !continuing ? panelPresets.binding('reviewer') : null;
   if (writer && (!siwcController || (!continuing && (selected.provider !== 'codex' ||
-      !(selected.model ?? process.env.AGENT_TEAM_CODEX_MODEL) || reviewer.provider !== 'codex' || !(reviewer.model ?? process.env.AGENT_TEAM_CODEX_MODEL))))) {
+      !(selected.model ?? process.env.AGENT_TEAM_CODEX_MODEL) || !direct && (reviewer.provider !== 'codex' || !(reviewer.model ?? process.env.AGENT_TEAM_CODEX_MODEL)))))) {
     return { dispatch: 'configuration_required', started: false, role,
-      instructions: '请为当前实现角色和 Reviewer 配置 ChatGPT 订阅模型，再派发隔离候选任务。' };
+      instructions: direct ? '请为实现角色配置 ChatGPT 订阅模型。' : '请为当前实现角色和 Reviewer 配置 ChatGPT 订阅模型，再派发隔离候选任务。' };
   }
   const navigates = ['explorer','oracle','designer'].includes(role) && !writer;
   // 固定候选的复核必须继续使用候选 SHA 的输入，不能误查当前工作树。
@@ -299,12 +311,12 @@ async function run(args, continuing = false) {
       task, ...(target ? { reviewTarget: target } : {}), project: root, ...(args.title !== undefined ? { title: args.title.trim() } : {}),
       instructions: 'Host must invoke the named native agent explicitly with this task under read-only restrictions. No automatic role/provider substitution. This adapter has not started or tracked a job.' };
   }
-  if (writer && !continuing && args.files !== undefined && (!Array.isArray(args.files) || !args.files.length)) {
+  if (writer && !direct && !continuing && args.files !== undefined && (!Array.isArray(args.files) || !args.files.length)) {
     return { dispatch: 'configuration_required', started: false, role,
       instructions: 'Fixer 需要 files 明确列出允许修改的已提交文本文件，相对路径以当前项目为准。' };
   }
   let prepared;
-  if (writer && !continuing && args.files !== undefined) {
+  if (writer && !direct && !continuing && args.files !== undefined) {
     const { prepareFixerInput } = await import('../../backend/scoped-fixer.mjs');
     try { prepared = await prepareFixerInput(root, args.files); }
     catch {
@@ -319,7 +331,7 @@ async function run(args, continuing = false) {
     throw new Error('Reasoning effort requires SIWC; legacy Codex execution cannot silently drop it');
   }
    if (previous && (siwcController ? previous.executor !== (appExplorer ? 'explorer-app' : 'siwc') : previous.executor && previous.executor !== 'codex')) throw new Error('Continuation executor mismatch; no legacy migration');
-  const recoverableWriter = writer && previous?.status === 'failed' && previous.candidate && previous.siwcRegistrationId;
+  const recoverableWriter = writer && previous?.status === 'failed' && (direct || previous.candidate) && previous.siwcRegistrationId;
   const recoverableReview = role === 'reviewer' && siwcController && previous?.status === 'failed' &&
     previous.siwcRegistrationId && (previous.executor === 'siwc' || (appExplorer && previous.persistentThread && previous.threadId));
   if (previous && ((previous.status !== 'completed' && !recoverableWriter && !recoverableReview) || active.has(previous.id))) throw new Error('This job cannot continue from its current state');
@@ -335,6 +347,7 @@ async function run(args, continuing = false) {
    if (previous && (!siwcController || appExplorer) && (!previous.threadId || previous.persistentThread !== true)) throw new Error('Legacy job has no persistent thread');
   const registration = siwcController ? previous?.siwcRegistrationId ?? siwcController.status().activeId : undefined;
   const job = previous ? { ...previous, status: 'running', goal: args.goal } : { id: randomUUID(), role, status: 'running', goal: args.goal, messages: [], updatedAt: '', project: root };
+  if (direct) { job.delivery = 'direct'; delete job.externalRead; delete job.artifacts; }
   if (writer && role === 'designer') job.implementation = true;
   if (target) job.reviewTarget = target;
   if (!previous && conversationScope !== null) job.conversationScope = conversationScope;
@@ -376,7 +389,7 @@ async function run(args, continuing = false) {
   save(job, `dispatch_source=${args.auto_route === true ? 'host_auto' : 'explicit'}; selected_role=${role}`);
   if (siwcController && !appExplorer) {
     job.executor = 'siwc';
-    if (role === 'reviewer') job.siwcRegistrationId = registration;
+    if (role === 'reviewer' || direct) job.siwcRegistrationId = registration;
     delete job.failureCode;
     job.persistentThread = false;
     job.continuationMode = 'retained_transcript';
@@ -395,7 +408,19 @@ async function run(args, continuing = false) {
         return siwcController.run(model, input, { ...options, expectedRegistrationId: registration });
       },
     };
-    const execution = writer
+    const abortDirect = new AbortController();
+    if (direct) {
+      worker.kill = () => { cancelled = true; abortDirect.abort(); };
+      worker.cancel = () => abortDirect.abort();
+      delete worker.amend;
+    }
+    const execution = direct
+      ? import('../../backend/direct-work.mjs').then(({runDirectWork})=>runDirectWork({
+          controller:pinnedController, model:job.requestedModel, effort:job.requestedEffort,
+          root,stateDir,jobId:job.id,turn:job.retainedDialogue.turns.at(-1).sequence,goal:args.goal,
+          files:args.files,replaceFiles:args.replace_files,previousGoal:previous?.goal,signal:abortDirect.signal,notify:message=>save(job,message,'local-run-evidence',true),
+        }))
+      : writer
       ? import('../../backend/scoped-fixer.mjs').then(({ runScopedFixer }) => runScopedFixer({
           controller: pinnedController, role, root, stateDir, jobId: job.id, previous, goal: args.goal,
           files: args.files, verifyFiles: args.verify_files, prepared, instructions, model: job.requestedModel, effort: job.requestedEffort,
@@ -408,6 +433,7 @@ async function run(args, continuing = false) {
       if (cancelled) return;
       if (result.status === 'completed') {
         job.resolutionRequired = result.resolutionRequired === true;
+        if (direct) { job.artifacts = result.artifacts; job.externalRead=result.externalRead; }
         if (result.candidate) job.candidate = result.candidate;
         job.siwcRegistrationId = result.registrationId;
         job.model = result.reportedModel;
@@ -428,6 +454,11 @@ async function run(args, continuing = false) {
       save(job, job.status === 'completed' ? 'SIWC completed' : 'SIWC inference unavailable or unsuccessful; no fallback');
     }).catch(error => {
       if (cancelled) return;
+      if (direct && abortDirect.signal.aborted) {
+        job.status = job.retainedDialogue.turns.at(-1).status = 'cancelled';
+        save(job,'已取消本轮直接执行。','local-cancel');
+        return;
+      }
       job.status = 'failed';
       job.failureCode = error instanceof RangeError && ['candidate_diff_limit','candidate_file_limit'].includes(error.message) ? error.message : error instanceof ScopedInputLimit ? 'input_too_large' : 'request_failed';
       job.retainedDialogue.turns.at(-1).status = 'failed';
@@ -693,7 +724,7 @@ async function dispatch(method, params = {}, signal) {
       else if (['team_explorer_wait','team_explorer_cancel'].includes(params.name)) {
         const current = status(a.job_id);
         const cancelling = params.name === 'team_explorer_cancel';
-        if (!supportsBackgroundWait(current) || (cancelling && current.executor !== 'explorer-app') ||
+        if (!supportsBackgroundWait(current) || (cancelling && current.executor !== 'explorer-app' && current.delivery !== 'direct') ||
             current.retainedDialogue.turns.at(-1)?.sequence !== a.turn) throw Error('Job turn unavailable');
         if (current.status === 'running') {
           const worker = active.get(current.id);

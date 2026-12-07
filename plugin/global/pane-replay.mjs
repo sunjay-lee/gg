@@ -19,8 +19,9 @@ export function identity(meta) {
   return { key, owner: value.toLowerCase() };
 }
 
-export function createPaneReplay({ roots, maxEntries = 32, maxBytes = 1048576, maxBindings = 256 }) {
+export function createPaneReplay({ roots, rootAllowed, maxEntries = 32, maxBytes = 1048576, maxBindings = 256 }) {
   const allowed = new Set(roots), bindings = new Map(), receipts = new Map();
+  const permits = rootAllowed ?? (root => allowed.has(root));
   let bytes = 0, disabled = false;
   const remove = owner => {
     const old = receipts.get(owner);
@@ -30,7 +31,7 @@ export function createPaneReplay({ roots, maxEntries = 32, maxBytes = 1048576, m
   return Object.freeze({
     // Call ONLY after verified successful dispatch, receipt construction and send.
     delivered(envelope, meta, receipt) {
-      if (disabled || !allowed.has(envelope.root) || typeof envelope.conversationId !== 'string' || !uuid.test(envelope.conversationId)) return;
+      if (disabled || !permits(envelope.root) || typeof envelope.conversationId !== 'string' || !uuid.test(envelope.conversationId)) return;
       const owner = envelope.conversationId.toLowerCase(), id = identity(meta);
       const previous = bindings.get(owner);
       remove(owner); // A fresh signed result must never leave stale data replayable.

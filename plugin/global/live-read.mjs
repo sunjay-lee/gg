@@ -12,8 +12,9 @@ export const activityTool = {
 const reject = () => { throw Error('activity_read_rejected'); };
 // Same-uid clients can forge host metadata: this is a scoped convenience
 // capability, not a security boundary against a malicious local MCP client.
-export function createLiveRead({ roots, maxEntries = 32, ttlMs = 300000, restoreMs = 86400000, intervalMs = 1000, now = Date.now }) {
+export function createLiveRead({ roots, rootAllowed, maxEntries = 32, ttlMs = 300000, restoreMs = 86400000, intervalMs = 1000, now = Date.now }) {
   const allowed = new Set(roots), leases = new Map();
+  const permits = rootAllowed ?? (root => allowed.has(root));
   let closed = false;
   const prune = () => {
     for (const [key, entry] of leases) if (now() >= entry.restoreUntil) leases.delete(key);
@@ -21,7 +22,7 @@ export function createLiveRead({ roots, maxEntries = 32, ttlMs = 300000, restore
   return Object.freeze({
     // Only invoke after signer-verified successful history and receipt creation.
     issue(envelope, meta, read) {
-      if (closed || !allowed.has(envelope.root) || typeof read !== 'function') return;
+      if (closed || !permits(envelope.root) || typeof read !== 'function') return;
       const id = identity(meta);
       if (!id || typeof envelope.conversationId !== 'string' || id.owner !== envelope.conversationId.toLowerCase()) return;
       prune();

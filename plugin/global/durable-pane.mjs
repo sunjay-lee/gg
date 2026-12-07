@@ -21,6 +21,7 @@ function snapshot(receipt) {
     roles: b.roles.map(r => ({ id: text(r.id, 128), label: text(r.label, 256),
       model: r.model === null ? null : text(r.model, 256),
       ...(['host', 'codex', 'antigravity', 'disabled'].includes(r.source) ? { source: r.source } : {}),
+      ...(['minimal','low','medium','high','xhigh'].includes(r.effort) ? {effort:r.effort} : {}),
       ...(['inherit', 'flash', 'pro'].includes(r.tier) ? { tier: r.tier } : {}) })),
     tasks: b.tasks.map(t => {
       if (!uuid.test(t.id) || !Array.isArray(t.turns) || t.turns.length > 32) throw Error();
@@ -45,12 +46,13 @@ function snapshot(receipt) {
 
 // Integrity and private permissions protect accidental disclosure/corruption,
 // not a malicious same-uid client with access to the configuration signing key.
-export function createDurablePane({ directory, roots, key, now = Date.now, ttlMs = 86400000,
+export function createDurablePane({ directory, roots, rootAllowed, key, now = Date.now, ttlMs = 86400000,
   maxEntries = 32, maxBindings = 256, maxBytes = 1048576 }) {
   const file = join(directory, 'pane-replay-v1.json'), lock = join(directory, 'pane-replay-v1.lock');
   const secret = createHmac('sha256', key).update('gg/durable-pane/key/v1').digest();
   const mac = value => createHmac('sha256', secret).update(value).digest('hex');
   const allowed = new Set(roots);
+  const permits = rootAllowed ?? (root => allowed.has(root));
   let closed = false;
   const privateStat = (s, dir = false) => {
     if (s.uid !== process.getuid() || (s.mode & 0o777) !== (dir ? 0o700 : 0o600) ||
@@ -110,7 +112,7 @@ export function createDurablePane({ directory, roots, key, now = Date.now, ttlMs
     return { owner: mac(`gg/durable-pane/owner/v1\0${id.owner}`),
       binding: mac(`gg/durable-pane/scope/v1\0${JSON.stringify([id.owner, id.key])}`), id };
   }
-  function canonical(root) { return allowed.has(root) && realpathSync(root) === root; }
+  function canonical(root) { return permits(root) && realpathSync(root) === root; }
   return Object.freeze({
     // Explicit maintenance: bounded by load's byte/binding limits, serialized
     // with writers, and never removes identity or ambiguity evidence.

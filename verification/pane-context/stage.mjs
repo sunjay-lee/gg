@@ -44,7 +44,7 @@ export function stage(installed, { project } = {}) {
   for (const anchor of [
     'export function historyReceipt(reply) {',
     "if (reply?.isError || !object(bundle) || Buffer.byteLength(JSON.stringify(bundle)) > 262144) fail();",
-    "_meta: { 'gg/teamHistory': bundle }",
+    "_meta: { 'gg/teamHistory': bundle,",
   ]) if (runtime.split(anchor).length !== 2) throw Error('History receipt source check failed');
   writeFileSync(join(dir, 'pane-context.mjs'), shared);
   let cli = readFileSync(join(dir, 'cli.mjs'), 'utf8');

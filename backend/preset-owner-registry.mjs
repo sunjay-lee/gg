@@ -1,3 +1,4 @@
+import {workspaceIssue} from './workspace-policy.mjs';
 import { createHmac, randomUUID } from 'node:crypto';
 import { lstatSync, realpathSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmdirSync, renameSync, unlinkSync, openSync, fsyncSync, closeSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -10,12 +11,13 @@ function privateDir(path) {
 }
 // Host-only enrollment, NOT authentication: SessionStart stdin has no signature.
 // Never expose remember, conversation IDs, or project selection as UI arguments.
-export function createPresetOwnerRegistry({ stateDir, key, projects }) {
+export function createPresetOwnerRegistry({ stateDir, key, projects, currentWorkspace = false }) {
   privateDir(stateDir);
   if (typeof key === 'string' && /^[a-f0-9]{64}$/i.test(key)) key = Buffer.from(key, 'hex');
   if (!Buffer.isBuffer(key) || key.length !== 32 || !Array.isArray(projects) ||
       projects.length > 64 || projects.some(p => typeof p !== 'string' || !isAbsolute(p))) throw Error('Invalid registry config');
   const roots = [...projects];
+  const allowed = root => currentWorkspace ? !workspaceIssue(root,stateDir) : roots.includes(root);
   const dir = join(stateDir, 'preset-owners');
   try { mkdirSync(dir, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
   privateDir(dir);
@@ -44,13 +46,13 @@ export function createPresetOwnerRegistry({ stateDir, key, projects }) {
       if (Object.keys(record).sort().join() !== 'body,tag' || typeof record.body !== 'string' ||
           record.tag !== mac(record.body)) throw Error();
       const body = JSON.parse(record.body);
-      if (!['owner,project', 'newSession,owner,pendingClosed,project',
+      if (!['issue,owner,project', 'owner,project', 'newSession,owner,pendingClosed,project',
         'newSession,owner,pendingClosed,pendingGeneration,project'].includes(Object.keys(body).sort().join()) ||
           ('newSession' in body && (typeof body.newSession !== 'boolean' || typeof body.pendingClosed !== 'boolean')) ||
           ('pendingGeneration' in body && body.pendingGeneration !== null &&
             (typeof body.pendingGeneration !== 'string' || !/^[a-f0-9-]{36}$/.test(body.pendingGeneration))) ||
           body.owner !== owner(id) ||
-          !(body.project === null || roots.includes(body.project) ||
+          !(body.project === null || allowed(body.project) ||
             body.project === join(dir, `namespace-${owner(id)}`))) throw Error();
       return body;
     } catch (e) { if (e.code === 'ENOENT') return null; throw Error('Owner unavailable'); }
@@ -63,8 +65,10 @@ export function createPresetOwnerRegistry({ stateDir, key, projects }) {
           typeof newSession !== 'boolean' ||
           (pendingGeneration !== null && (typeof pendingGeneration !== 'string' ||
             !/^[a-f0-9-]{36}$/.test(pendingGeneration)))) throw Error('Invalid enrollment');
-      const project = workspacePaths?.length === 1 && roots.includes(workspacePaths[0])
-        ? workspacePaths[0] : join(dir, `namespace-${owner(conversationId)}`);
+      const issue = currentWorkspace && (workspacePaths?.length === 1 ? workspaceIssue(workspacePaths[0],stateDir)
+        : workspacePaths?.length ? '团队一次只能使用一个工作区。' : '宿主尚未提供工作区。');
+      const project = workspacePaths?.length === 1 && allowed(workspacePaths[0])
+        ? workspacePaths[0] : currentWorkspace ? null : join(dir, `namespace-${owner(conversationId)}`);
       const lock = join(dir, 'write.lock');
       mkdirSync(lock, { mode: 0o700 });
       try {
@@ -72,10 +76,11 @@ export function createPresetOwnerRegistry({ stateDir, key, projects }) {
         if (existing?.project === project) return;
         if (existing) {
           // Permanent tombstone: conflicting provenance never silently rebinds.
-          persist(conversationId, { owner: owner(conversationId), project: null });
+          persist(conversationId, { owner: owner(conversationId), project: null, issue:'该对话收到冲突的工作区身份，请新建对话。' });
           throw Error('Conflicting enrollment');
         }
         if (readdirSync(dir).length >= 4097) throw Error('Registry full');
+        if (issue) { persist(conversationId,{owner:owner(conversationId),project:null,issue}); return; }
         persist(conversationId, { owner: owner(conversationId), project, newSession,
           pendingGeneration, pendingClosed: false });
       } finally { rmdirSync(lock); }
@@ -107,6 +112,14 @@ export function createPresetOwnerRegistry({ stateDir, key, projects }) {
     isPendingClosed(conversationId) {
       if (!idOK(conversationId)) return false;
       return load(conversationId)?.pendingClosed === true;
+    },
+    issue(conversationId) {
+      if (!idOK(conversationId)) return '宿主尚未提供唯一对话身份。';
+      try {
+        const record=load(conversationId);
+        if (record?.project && allowed(record.project)) return null;
+        return record?.issue ?? '尚无当前工作区的对话登记，请在目标文件夹新建对话。';
+      } catch { return '对话登记已失效，请在目标文件夹新建对话。'; }
     },
     resolve(conversationId) {
       if (!idOK(conversationId)) return null;

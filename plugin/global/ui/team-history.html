@@ -22,7 +22,7 @@ main:has(#preset-editor:not([hidden])) :is(.current-config,.roster,#notice,#cont
 @media(prefers-reduced-motion:reduce){.activity-running::before{animation:none}}
 </style>
 </head>
-<body><main><header><div class="head"><h1>团队动态</h1><span class="status" aria-hidden="true"></span></div><p id="scope" class="scope"></p></header><div hidden aria-hidden="true"><p id="pending-team-status"></p><button id="pending-team-stage"></button><button id="pending-team-cancel"></button><div id="pending-team-review"></div><button id="pending-team-confirm"></button><button id="pending-team-dismiss"></button></div><section id="preset-panel" class="preset-panel" aria-label="当前配置"><div class="current-config"><strong hidden id="current-config-name">读取中…</strong><button id="conversation-open" class="draft-action" type="button">编辑本对话配置</button><button id="edit-config" class="draft-action" type="button">模板与账号</button></div><p id="preset-message" class="preset-hint" role="status" aria-live="polite" hidden></p><section id="preset-editor" class="preset-editor" hidden aria-label="团队配置">
+<body><main><header><div class="head"><h1>团队动态</h1><span class="status" aria-hidden="true"></span></div><p id="workspace-info" class="scope" hidden></p><p id="scope" class="scope"></p></header><div hidden aria-hidden="true"><p id="pending-team-status"></p><button id="pending-team-stage"></button><button id="pending-team-cancel"></button><div id="pending-team-review"></div><button id="pending-team-confirm"></button><button id="pending-team-dismiss"></button></div><section id="preset-panel" class="preset-panel" aria-label="当前配置"><div class="current-config"><strong hidden id="current-config-name">读取中…</strong><button id="conversation-open" class="draft-action" type="button">编辑本对话配置</button><button id="edit-config" class="draft-action" type="button">模板与账号</button></div><p id="preset-message" class="preset-hint" role="status" aria-live="polite" hidden></p><section id="preset-editor" class="preset-editor" hidden aria-label="团队配置">
  <p id="template-status" class="preset-help" role="status" aria-live="polite"></p>
  <section id="conversation-view" class="template-view" hidden aria-label="本对话团队">
  <h2 class="account-heading">本对话团队</h2><p class="preset-help">角色和模型的更改只用于本对话之后的新任务。</p>
@@ -587,7 +587,7 @@ function sendEditorAction(){
 function status(value){return ({running:'同步时进行中',completed:'已完成',failed:'失败',cancelled:'已取消'})[value]||'任务记录'}
 let snapshot=null,selected=null,renderedView=null;
 const expandedRoles=new Set();
-function roleInfo(role){if(role.source==='disabled')return '不可用 · 既有任务';if(role.source==='host')return '原生agy';if(role.source==='antigravity')return `原生 Gemini${role.tier?` · ${role.tier}`:''}${role.model?` · ${role.model}`:''}`;if(role.source==='codex')return `Codex · ${role.model||modelCatalog?.defaultModel||'适配器默认'}`;return `${role.model?`模型 · ${role.model} · `:''}来源未注明`}
+function roleInfo(role){if(role.source==='disabled')return '不可用 · 既有任务';if(role.source==='host')return '原生agy';if(role.source==='antigravity')return `原生 Gemini${role.tier?` · ${role.tier}`:''}${role.model?` · ${role.model}`:''}`;if(role.source==='codex')return `Codex · ${role.model||modelCatalog?.defaultModel||'适配器默认'}${role.effort?' · '+role.effort:''}`;return `${role.model?`模型 · ${role.model} · `:''}来源未注明`}
 // 重绘的指示器沿用文档时间线；收到新快照时不会重新从零度起转。
 function syncSpin(){for(const animation of root.getAnimations?.({subtree:true})||[])if(animation.animationName==='team-spin')animation.startTime=0}
 function renderList(){
@@ -629,7 +629,7 @@ function renderDetail(){
 function parse(raw){
  if(!raw||typeof raw!=='object'||raw.version!==1||!Array.isArray(raw.roles)||!Array.isArray(raw.tasks)||raw.roles.length>16||raw.tasks.length>16)return null;
  try{if(new TextEncoder().encode(JSON.stringify(raw)).length>196608)return null}catch{return null}
-  const roles=[];for(const r of raw.roles){if(!r||text(r.id,128)===null||!text(r.id,128))return null;const label=text(r.label,256),model=r.model===null?null:text(r.model,256),source=['host','antigravity','codex','disabled'].includes(r.source)?r.source:null,tier=['pro','flash','inherit'].includes(r.tier)?r.tier:null,binding=Object.hasOwn(r,'binding')?snapshotBinding(r.binding):undefined;if(label===null||model===null&&r.model!==null||Object.hasOwn(r,'binding')&&!binding)return null;roles.push({id:text(r.id,128),label:label||text(r.id,128),model,source,tier,...(binding?{binding}:{})})}
+  const roles=[];for(const r of raw.roles){if(!r||text(r.id,128)===null||!text(r.id,128))return null;const label=text(r.label,256),model=r.model===null?null:text(r.model,256),source=['host','antigravity','codex','disabled'].includes(r.source)?r.source:null,tier=['pro','flash','inherit'].includes(r.tier)?r.tier:null,binding=Object.hasOwn(r,'binding')?snapshotBinding(r.binding):undefined;if(label===null||model===null&&r.model!==null||Object.hasOwn(r,'binding')&&!binding)return null;roles.push({id:text(r.id,128),label:label||text(r.id,128),model,source,tier,effort:['minimal','low','medium','high','xhigh'].includes(r.effort)?r.effort:null,...(binding?{binding}:{})})}
  const roleIds=new Set(roles.map(r=>r.id)),tasks=[];
  for(const t of raw.tasks){if(!t||text(t.id,128)===null||!text(t.id,128)||!roleIds.has(t.role)||!Array.isArray(t.turns)||t.turns.length>32)return null;
    const turns=[];for(const turn of t.turns){if(!turn||typeof turn.goal!=='string'||!Array.isArray(turn.answers)||turn.answers.length>64||turn.status!==undefined&&!['running','completed','failed','cancelled'].includes(turn.status))return null;const goal=text(turn.goal,8192),answers=[];if(goal===null)return null;for(const a of turn.answers){const answer=text(a,8192);if(answer===null)return null;answers.push(answer)}
@@ -677,6 +677,13 @@ function pollFailed(generation){if(generation!==pollGeneration)return;stopPoll()
  editorControls.hidden=true;renderTemplateCatalog();renderDraft();
  const initId=++requestId;parent.postMessage({jsonrpc:'2.0',id:initId,method:'ui/initialize',params:{protocolVersion:'2026-01-26',appInfo:{name:'Team History',version:'1.0.0'},appCapabilities:{}}},'*');
 window.addEventListener('message',event=>{if(event.source!==parent||!event.data||event.data.jsonrpc!=='2.0')return;const m=event.data;
+ const workspaceMeta=m.result?._meta||m.params?._meta||m.params?.result?._meta;
+ const info=document.querySelector('#workspace-info');
+ if(info && (m.method==='ui/notifications/host-context-changed'||workspaceMeta?.['gg/workspaceIssue']||workspaceMeta?.['gg/workspaceCapabilities'])){
+   const kind=workspaceMeta?.['gg/workspaceCapabilities']?.kind;
+   info.textContent=workspaceMeta?.['gg/workspaceIssue']||({git_root:'Git 工程 · 默认交付候选提交',git_subdir:'Git 子目录 · 调查或创建工作区文件',plain_dir:'普通文件夹 · 调查或运行工作区脚本'}[kind])||'';
+   info.hidden=!info.textContent;
+ }
     if(pending&&m.id===initId){pending=false;if(m.error||!m.result||typeof m.result!=='object')return;if(m.result.hostContext?.theme)document.documentElement.dataset.theme=m.result.hostContext.theme;initialized=true;parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');refreshPendingStatus();return}
     if(!initialized)return;
     if(restoreId!==null && m.id===restoreId){

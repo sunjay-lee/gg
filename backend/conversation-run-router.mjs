@@ -1,3 +1,4 @@
+import { workspaceCapabilities } from './workspace-policy.mjs';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, realpathSync, mkdirSync } from 'node:fs';
@@ -53,7 +54,7 @@ export function createConversationRunRouter({
     ...(dispatchConfig.toolNames ? { toolNames: { ...dispatchConfig.toolNames } } : {}) };
   const children = new Map();
   const pendingTeamGate = createPendingTeamFirstDispatchGate({
-    stateDir, key: config.key, projects: config.roots, model, modelPolicy,
+    stateDir, key: config.key, currentWorkspace:config.currentWorkspace, projects: config.roots, model, modelPolicy,
   });
   const sleepers = new Set();
   let closed = false;
@@ -96,7 +97,7 @@ export function createConversationRunRouter({
          ...(siwcStateDir !== undefined ? { AGENT_TEAM_SIWC_STATE_DIR: siwcStateDir, ...(appServerBin ? {GG_APP_SERVER_BIN:appServerBin} : {}), ...(config.toolNames?.team_explorer_wait ? {AGENT_TEAM_EXPLORER_APP:"1"} : {}) }
            : { CODEX_HOME: codexHome ?? home, CODEX_BIN: codexBin }),
          ...(model !== undefined ? { AGENT_TEAM_CODEX_MODEL: model } : {}),
-          AGENT_TEAM_PROJECT_ROOT: root,
+          AGENT_TEAM_PROJECT_ROOT: root, ...(config.currentWorkspace ? {GG_CURRENT_WORKSPACE:"1"} : {}),
          ...(config.toolNames?.team_history ? { AGENT_TEAM_HISTORY_READER: '1' } : {}),
         AGENT_TEAM_CONVERSATION_ID: conversationId, AGENT_TEAM_STATE_DIR: stateDir },
     });
@@ -215,7 +216,11 @@ export function createConversationRunRouter({
         // over this exact project/conversation and the job returned by that action, never
         // caller-supplied identity or a newly minted host signature.
         if (verified.tool === 'team_history') {
-          const readFrom = owner => collectTeamHistory((tool, args) => owner.call(tool, args));
+          const readFrom = async owner => {
+            const reply = await collectTeamHistory((tool, args) => owner.call(tool, args));
+            if (config.currentWorkspace) reply.workspaceCapabilities = workspaceCapabilities(verified.root);
+            return reply;
+          };
           const reply = await readFrom(entry);
           if (typeof onHistoryReader === 'function') await onHistoryReader(async () => {
             const owner = await acquire(verified.root, verified.conversationId, key);
@@ -223,7 +228,7 @@ export function createConversationRunRouter({
           });
           let dispatchRoles = null;
           try {
-            if (!planningFailed) dispatchRoles = availableDispatchRoles({ stateDir, key: config.key, projects: config.roots, model },
+            if (!planningFailed) dispatchRoles = availableDispatchRoles({ stateDir, key: config.key, currentWorkspace:config.currentWorkspace, projects: config.roots, model },
               verified.root, verified.conversationId);
           } catch {} // 名单读取失败不能遮蔽已获准查看的任务历史。
           return { ...reply, dispatchRoles };

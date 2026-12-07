@@ -187,7 +187,7 @@ function globalDefault(stateDir, model) {
   return defaultTeamSnapshot(installedTemplateLibrary(stateDir, model).list());
 }
 export function availableDispatchRoles(config, root, conversationId) {
-  if (!config.projects.includes(root)) throw Error('Unknown dispatch workspace');
+  if (!(config.currentWorkspace ? createPresetOwnerRegistry(config).resolve(conversationId)?.project === root : config.projects.includes(root))) throw Error('Unknown dispatch workspace');
   const editor = createScopedPresetEditor({ project: root, stateDir: config.stateDir, conversationId });
   const enrollment = createPresetOwnerRegistry(config).pendingEnrollment(conversationId);
   let snapshot;
@@ -208,8 +208,8 @@ export function availableDispatchRoles(config, root, conversationId) {
 // This is a config-only window, not universal main-role proof or a new grant.
 // Bundled read_file-only children have no team_run surface. Of independently
 // authorized eligible coordinators, the first run claims the single selection.
-export function createPendingTeamFirstDispatchGate({ stateDir, key, projects, model, modelPolicy }) {
-  const registry = createPresetOwnerRegistry({ stateDir, key, projects });
+export function createPendingTeamFirstDispatchGate({ stateDir, key, projects, model, modelPolicy, currentWorkspace }) {
+  const registry = createPresetOwnerRegistry({ stateDir, key, projects, currentWorkspace });
   return Object.freeze({
     accept({ root, conversationId, tool, forPlanning = false }) {
       if (tool !== 'team_run' && !(tool === 'team_history' && forPlanning === true)) return { applied: false };

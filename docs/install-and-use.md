@@ -2,19 +2,19 @@
 
 ## 环境
 
-当前测试平台为 Linux x86_64。安装需要同一用户下可用的 Antigravity 桌面 App、Git 和 Node.js。开发机使用 Node.js 24.22.2，含内建 `node:sqlite`。请用长期可用的 Node 路径安装，生成的宿主清单会引用安装时的可执行文件。桌面须能运行本地 MCP、钩子和 MCP Apps 侧栏。工程须是本机 Git 仓库顶层的真实目录，避免符号链接。
+当前测试平台为 Linux x86_64。安装需要同一用户下可用的 Antigravity 桌面 App、Git 和 Node.js。开发机使用 Node.js 24.22.2，含内建 `node:sqlite`。请用长期可用的 Node 路径安装，生成的宿主清单会引用安装时的可执行文件。桌面须能运行本地 MCP、钩子和 MCP Apps 侧栏。账号版可跟随宿主打开的单一本地目录。Git 根目录支持候选提交，普通目录和仓库子目录支持调查及经授权的脚本执行。
 
 使用 GPT 角色时，在面板单独授权有效的 ChatGPT 账号，确保能访问授权与推理服务。GPT Explorer 等使用 App Server 的角色还依赖可执行的 `/usr/bin/bwrap` 和 Codex 可执行文件（默认 `/usr/lib/chatgpt/resources/codex`，可在安装时指定）、可用的 Linux 用户命名空间及本机回环网络。插件端保管订阅凭据，App Server 获得本回合的中继票据。浏览器验收另需 Google Chrome 或 Chromium。
 
 ## 全新安装
 
-将发布包和随附的 SHA256SUMS 放在同一目录，执行 `sha256sum -c SHA256SUMS` 确认文件完整。再解压测试包并进入解压目录。把命令的最后一个参数换成已有 Git 工程的绝对路径；多个工程可以重复传入 `--project`。
+将发布包和随附的 SHA256SUMS 放在同一目录，执行 `sha256sum -c SHA256SUMS` 确认文件完整。再解压测试包并进入解压目录。默认跟随当前工作区。若需限制到指定 Git 根目录，可以重复追加 `--project /绝对路径`。
 
 ```bash
 node -v
 node -e "require('node:sqlite')"
 git --version
-node scripts/install-global.mjs --home "$HOME" --plugin-account --experimental-team-history --project /absolute/path/to/git-root
+node scripts/install-global.mjs --home "$HOME" --plugin-account --experimental-team-history
 "$HOME/.gemini/bin/agy" plugin validate "$HOME/.gemini/config/plugins/agent-team-global" --strict
 ```
 
@@ -53,7 +53,7 @@ git -C "$sandbox/check" rev-parse HEAD
 
 ## 第一次使用
 
-1. 打开已登记的工程，新建对话，在输入框的主代理选择器选 `gg-team`，再选 Gemini 型号。只用 Gemini 时，选宿主原生主代理。团队面板里的角色列表用于调整专家配置。
+1. 打开当前工作区（白名单模式须选择已登记的工程），新建对话，在输入框的主代理选择器选 `gg-team`，再选 Gemini 型号。只用 Gemini 时，选宿主原生主代理。团队面板里的角色列表用于调整专家配置。
 2. 在「团队 → 模板与账号」连接 ChatGPT，选择模板并应用。GPT 角色应从授权账号目录选择具体型号。模板可全局共享和设为默认，对话内的临时调整使用「编辑本对话配置」。默认模板决定团队成员，主代理选择器决定是否使用团队。
 3. 发送普通任务，由主管决定如何分工。要单独验收 Explorer，可直接点名。侧栏展开角色、点击任务即可查看主管与专家的对话。运行标记表示任务仍在执行，提供方可能在一段时间内没有新的可展示文本。
 4. 切回原对话会按宿主提供的对话身份恢复。若只显示上次同步，检查主代理、工程及 MCP 是否重启；可在原协作对话要求主管查看团队任务状态，以获取新的授权记录。最近的读取范围只在当前 MCP 进程内保留，最多 32 项，空闲恢复期限为 24 小时。停止或恢复面板刷新不取消任务。
@@ -68,7 +68,7 @@ git -C "$sandbox/check" rev-parse HEAD
 
 Linux GPT 角色的本地核验依赖 `/usr/bin/bwrap`、`/usr/bin/prlimit` 和 `/usr/bin/python3`。Explorer、Oracle、咨询型 Designer 及普通 GPT Reviewer 可自行选取工程文本运行 Python。执行器按现有 Git 文件读取规则取当前内容，保留相对路径和原始字节，记录 SHA-256。核验进程看到所选输入的只读副本，使用独立网络命名空间，无法访问插件登录状态。每次限 32 个输入文件，共 8 MiB；CPU 15 秒，实际运行上限 20 秒。限制适用于一次 Python 调用，长任务可以继续调查和核验。
 
-将发布包 `verification/schedule/` 内两份 .txt 复制到已登记的测试 Git 工程根目录，然后新开 `gg-team` 对话，启用 GPT Explorer，发送：
+将发布包 `verification/schedule/` 内两份 .txt 复制到当前测试 Git 工程根目录，然后新开 `gg-team` 对话，启用 GPT Explorer，发送：
 
 > 请让 Explorer 独立审计 explorer-long-E16B.txt 和 interrupt-E20.txt。分别按原值、以及仅 P039 耗时增加 67 核算总工期、末道完成时间和全部完成时间之和。请附实际核验依据，最后列四行结果，结尾写 V32。
 
@@ -97,7 +97,7 @@ patch -p1 < verification/interrupt-timing/desktop-timing.patch
 
 ### 在 Antigravity 桌面复测
 
-从发布包将 `verification/schedule/` 下的两个 .txt 文件复制到已登记的测试 Git 工程根目录。新开两个同工程的 gg-team 对话，给 A 发下面一段。
+从发布包将 `verification/schedule/` 下的两个 .txt 文件复制到当前测试 Git 工程根目录。新开两个同工程的 gg-team 对话，给 A 发下面一段。
 
 > 请让同一位 Explorer 独立审计 explorer-long-E16B.txt 和 interrupt-E20.txt。分别按文件原值、再按仅 P039 耗时加 67 两种条件，从零逐行计算每道工序的最早完成时间，每 40 道给出小计并交叉复核。最后按文件和条件报告总工期、末道完成时间、全部完成时间之和。等 Explorer 返回后在原对话汇总，结尾写 L31-A。
 
@@ -122,3 +122,16 @@ patch -p1 < verification/interrupt-timing/desktop-timing.patch
 | 桌面集成 | 主代理选择器、后台完成通知、切换会话时的身份元数据由宿主提供 | 各平台实测原生与协作隔离、五分钟恢复、休眠后回到原对话及通知送达 |
 
 先验证宿主协议与只读 Explorer，再开放写入型角色。当前版本仅交付 Linux 测试包。
+
+
+## 跟随工作区及普通目录写入
+
+已有账号版安装保留原工程清单。升级后运行 `node scripts/workspace-policy.mjs current` 并重启桌面即可启用跟随工作区。用 `status` 查看策略，`allowlist` 恢复安装时的清单。新对话在主代理选择器选 **gg-team** 后使用全局模板，原生对话可继续独立使用。目录须由当前用户拥有；家目录本身、系统目录和共享临时目录根不可选。多根窗口请单独打开目标目录。
+
+打开 Git 根目录时，实现任务默认走候选审查。普通文件夹和仓库子目录以实际打开的位置为界。调查跳过隐藏项、依赖与缓存，最多枚举 10,000 项、16 层。Fixer 和实现型 Designer 可以提出在根层运行 Python 3 并交付 UTF-8 文本文件的计划。目录内新建脚本、运行及交付不再要求手动确认。只有用户明确要求原地修改的普通目录文件才应列为替换目标。Git 根和子目录直接执行仅可新建，Git 根仍默认走候选。
+
+主管可用 `team_external` 为原任务申请一次目录外的数据读写。钩子请求宿主原生确认，说明目标、操作和用途。技术验收覆盖签名与 MCP 回包，卡片外观及真实点击行为须在桌面验收。读取支持 CSV、TSV、JSON、TXT、MD 普通 UTF-8 文本，完整回传最多 12,000 个 JS 字符单位；更大的输入请先复制到工作区。目标父目录须满足工作区目录策略。导出仅支持本轮直接执行已生成且内容未改变的产物。读取结果回到同一任务；拒绝后停止该请求。人工审批票据五分钟有效，普通派工票据仍为三十秒。
+
+沙箱运行依赖 Linux 用户命名空间、bubblewrap、flock、prlimit 和系统 Python 3。单次最多 8 个输入和 8 个输出，脚本墙钟上限 30 秒，脚本运行时断网。运行出错时查看任务消息与退出状态。本版支持根层文件，不提供删除已有文件、联网安装依赖或任意宿主 shell。
+
+**桌面验收**　把 `verification/alpha/workspace-A13` 中的两个 CSV 放入新建的普通文件夹，在该目录选择 gg-team，发送“请核对这两张表，列出每种物品的入库、出库和结余，并引用原始记录号。”完成后发送“请把这项核对做成可重复运行的 Python 脚本，在这个文件夹运行一次，交付汇总 CSV，保留两份原始数据。”独立预期为蓄电池 16、5、11，反光条 9、5、4。验收时同时检查侧栏的实际专家与文件产物。[原生权限卡桌面对照](../verification/alpha/workspace-A14/README.md)

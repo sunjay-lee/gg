@@ -1,7 +1,8 @@
+import {readWorkspacePolicy} from '../../backend/workspace-policy.mjs';
 import { lstatSync, realpathSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { writerErrors, writerDescription, writerLimits, supportsBackgroundWait, roleIds, verifyFilesSchema, validVerifyFiles, validReviewTarget, reviewTargetSchema } from '../mcp/roles.mjs';
+import { writerErrors, writerDescription, writerLimits, supportsBackgroundWait, roleIds, verifyFilesSchema, validReplaceFiles, validVerifyFiles, validReviewTarget, reviewTargetSchema } from '../mcp/roles.mjs';
 export const toolNames = Object.freeze(Object.fromEntries(['run', 'status', 'continue'].map(n => [`team_${n}`, `mcp_agent-team-global_team_team_${n}`])));
 export const explorerWaitTool = {
   name: 'team_explorer_wait', description: 'Wait once for the specified plugin job and turn (including Fixer, implementation Designer and Reviewer).',
@@ -76,17 +77,17 @@ function privatePath(p, directory) {
   if (s.uid !== process.getuid() || (s.mode & 0o777) !== (directory ? 0o700 : 0o600) ||
       (directory ? !s.isDirectory() : !s.isFile())) fail();
 }
-export function readConfig(path) {
+export function readConfig(path, targetPolicy) {
   privatePath(path, false); privatePath(dirname(path), true);
   if (lstatSync(path).size > 65536) fail();
   const c = JSON.parse(readFileSync(path, 'utf8'));
-   if (!object(c) || Object.keys(c).some(k => !['version','key','ledger','stateDir','projects','appServerBin','codexBin','model','codexHome','modelPolicy','experimentalTaskPane','experimentalTeamHistory','pluginAccount','pluginStateDir'].includes(k)) ||
+   if (!object(c) || Object.keys(c).some(k => !['version','key','ledger','stateDir','projects','workspacePolicy','appServerBin','codexBin','model','codexHome','modelPolicy','experimentalTaskPane','experimentalTeamHistory','pluginAccount','pluginStateDir'].includes(k)) ||
       ('modelPolicy' in c && !['pinned', 'account-catalog'].includes(c.modelPolicy)) ||
       ('experimentalTaskPane' in c && typeof c.experimentalTaskPane !== 'boolean') ||
       ('experimentalTeamHistory' in c && typeof c.experimentalTeamHistory !== 'boolean') ||
       (c.experimentalTaskPane === true && c.experimentalTeamHistory === true) ||
       c.version !== 1 || typeof c.key !== 'string' || !/^[a-f0-9]{64}$/i.test(c.key) ||
-      !Array.isArray(c.projects) || !c.projects.length || c.projects.length > 64) fail();
+      !Array.isArray(c.projects) || (c.workspacePolicy !== undefined && (!c.pluginAccount || c.workspacePolicy !== 'current')) || (!c.projects.length && !c.workspacePolicy) || c.projects.length > 64) fail();
    for (const p of [c.ledger, c.stateDir]) {
     privatePath(p, true);
     if (dirname(p) !== dirname(path)) fail();
@@ -100,7 +101,10 @@ export function readConfig(path) {
      if (dirname(c.pluginStateDir) !== dirname(path) ||
          [c.stateDir, c.ledger].includes(c.pluginStateDir)) fail();
    } else if ('pluginStateDir' in c) fail();
-  for (const root of c.projects) {
+  const storedPolicy = readWorkspacePolicy(dirname(path), c.workspacePolicy ?? 'allowlist');
+  const currentWorkspace = c.pluginAccount && (targetPolicy ?? storedPolicy) === 'current';
+  if (!currentWorkspace && !c.projects.length) throw Error('白名单为空，请使用 current 策略。');
+  for (const root of currentWorkspace ? [] : c.projects) {
     if (typeof root !== 'string' || !isAbsolute(root) || realpathSync(root) !== root ||
         execFileSync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', timeout: 3000 }).trim() !== root) fail();
   }
@@ -109,8 +113,8 @@ export function readConfig(path) {
        typeof c.model !== 'string')) fail();
    if (c.model !== undefined && (typeof c.model !== 'string' || !c.model.trim() || c.model.length > 128 || /[\x00-\x1f]/.test(c.model) ||
        (c.pluginAccount && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(c.model)))) fail();
-  return { ...c, dispatchConfig: { key: Buffer.from(c.key, 'hex'), roots: [...c.projects], ledger: c.ledger,
-    toolNames: { ...toolNames, ...(c.pluginAccount ? {team_explorer_wait:"mcp_agent-team-global_team_team_explorer_wait",team_explorer_cancel:"mcp_agent-team-global_team_team_explorer_cancel"} : {}), ...(c.experimentalTeamHistory ? { team_history: historyToolName } : {}) } } };
+  return { ...c, currentWorkspace, dispatchConfig: { currentWorkspace, stateDir:c.stateDir, key: Buffer.from(c.key, 'hex'), roots: [...c.projects], ledger: c.ledger,
+    toolNames: { ...toolNames, ...(currentWorkspace ? {team_external:'mcp_agent-team-global_team_team_external'} : {}), ...(c.pluginAccount ? {team_explorer_wait:"mcp_agent-team-global_team_team_explorer_wait",team_explorer_cancel:"mcp_agent-team-global_team_team_explorer_cancel"} : {}), ...(c.experimentalTeamHistory ? { team_history: historyToolName } : {}) } } };
 }
 export function cleanHistoryArgs(value, stamped = false, allowPlanning = false) {
   if (!object(value) || Object.keys(value).some(k => !['toolSummary', ...(allowPlanning ? ['for_planning'] : []), ...(stamped ? ['stamp'] : [])].includes(k))) fail();
@@ -125,8 +129,10 @@ export function historyReceipt(reply) {
   const roster = Array.isArray(reply.dispatchRoles) && reply.dispatchRoles.every(id => roleIds.includes(id))
     ? ' Available specialists for new work in this conversation: ' + (reply.dispatchRoles.join(', ') || 'none') + '.'
     : reply.dispatchRoles === null ? ' Current roster unavailable. Do not delegate until it is known.' : '';
-  return { content: [{ type: 'text', text: 'Authorized team history is available in the auxiliary pane.' + roster }],
-    _meta: { 'gg/teamHistory': bundle } };
+  const capabilities = reply.workspaceCapabilities;
+  const workspace = capabilities ? ' Workspace '+JSON.stringify(capabilities)+'. In a plain folder or repository subfolder, implementation runs offline in the workspace without a separate confirmation. For an outside data file use team_external on the original job; resume that job with the returned evidence. Respect a declined request. At a Git root, default to reviewed candidates.' : '';
+  return { content: [{ type: 'text', text: 'Authorized team history is available in the auxiliary pane.' + roster + workspace + (capabilities && Array.isArray(reply.dispatchRoles) ? ' Bindings: '+JSON.stringify(bundle.roles.filter(r=>reply.dispatchRoles.includes(r.id)).map(({id,source,model,tier,effort})=>({id,source,model,tier,effort}))) : '') }],
+    _meta: { 'gg/teamHistory': bundle, ...(capabilities ? {'gg/workspaceCapabilities':capabilities} : {}) } };
 }
 export const historyTool = {
   name: 'team_history',
@@ -138,12 +144,14 @@ export const historyTool = {
 const text = (v, max) => typeof v === 'string' && v.trim() && v.length <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(v);
 export function cleanArgs(name, value, stamped = false) {
   if (!object(value) || (!Object.hasOwn(toolNames, name) && !explorerControl(name))) fail();
-  const allowed = explorerControl(name) ? ['job_id','turn'] : name === 'team_status' ? ['job_id'] : ['goal','role','files','candidate','auto_route', ...(name === 'team_run' ? ['title','implementation'] : ['job_id','amend','verify_files'])];
+  const allowed = explorerControl(name) ? ['job_id','turn'] : name === 'team_status' ? ['job_id'] : ['goal','role','files','replace_files','candidate','auto_route', ...(name === 'team_run' ? ['title','implementation','delivery'] : ['job_id','amend','verify_files'])];
   if (Object.keys(value).some(k => ![...allowed, 'toolSummary', ...(stamped ? ['stamp'] : [])].includes(k))) fail();
   if ('toolSummary' in value && !text(value.toolSummary, 80)) fail();
   if (explorerControl(name) && (!Number.isSafeInteger(value.turn) || value.turn < 1)) fail();
   if (name !== 'team_status' && !explorerControl(name)) {
     if (typeof value.goal !== 'string' || !value.goal.trim() || value.goal.length > 16000 || !roleIds.includes(value.role)) fail();
+    if ('delivery' in value && (!['candidate','direct'].includes(value.delivery) || !(value.role === 'fixer' || value.role === 'designer' && value.implementation))) fail();
+    if ('replace_files' in value && !validReplaceFiles(value.role, value.replace_files)) fail();
     if ('implementation' in value && (value.role !== 'designer' || value.implementation !== true)) fail();
     if ('amend' in value && typeof value.amend !== 'boolean') fail();
     if ('verify_files' in value && !validVerifyFiles(value.role, value.verify_files)) fail();
@@ -191,9 +199,15 @@ export function receipt(reply, name) {
   if (name === 'team_continue' && ['revised_generation','turn_steered'].includes(j.updateDelivery))
     out.updateDelivery = j.updateDelivery;
   if (supportsBackgroundWait(j)) out.turn = j.retainedDialogue?.turns?.at(-1)?.sequence;
+  if (j.delivery === 'direct') out.delivery = 'direct';
+  if (j.status==='completed' && j.delivery==='direct' && j.externalRead && out.turn) {
+    out.nextStep={action:'request_external_read',tool:'team_external',arguments:{job_id:j.id,turn:out.turn,operation:'read',...j.externalRead}};
+    out.nextAction='Request native approval, then continue this same job with the exact returned data as evidence. On denial stop this external request.';
+  }
   if (out.turn && j.status === 'running') {
     out.nextStep = { action: 'wait', tool: 'team_explorer_wait', arguments: { job_id: j.id, turn: out.turn } };
     out.nextAction = 'Call team_explorer_wait once with this id as job_id and this turn. End the supervisor turn while it runs. Verify the returned evidence on wake.';
+
   }
   if(j.dispatch==='host_required') out.nextStep={action:'invoke_native',tool:j.tool,agent:j.agent,taskField:'task'};
   if(j.dispatch==='configuration_required' && ['designer','fixer'].includes(j.role)) out.writeLimits=writerLimits;
@@ -311,8 +325,8 @@ export const tools = Object.keys(toolNames).map(name => ({
     required: name === 'team_status' ? ['job_id'] : [name === 'team_run' ? 'title' : 'job_id', 'goal', 'role'],
     properties: {
       ...(name === 'team_continue' ? { amend: { type: 'boolean' }, verify_files: verifyFilesSchema } : {}),
-      ...(name !== 'team_status' ? { goal: { type: 'string', minLength: 1, maxLength: 16000 }, role: { type: 'string', enum: roleIds }, auto_route: { type: 'boolean' }, candidate: reviewTargetSchema, files: { type: 'array', description: 'Git-root-relative paths. Investigation: hints. Writers: strict scope. Observer: images/PDFs.', maxItems: 20, items: { type: 'string', maxLength: 1024 } } } : {}),
-      ...(name === 'team_run' ? { implementation: {const:true,description:'Designer: generate reviewed UI candidate.'}, title: { type: 'string', maxLength: 80 } } : { job_id: { type: 'string', maxLength: 36 } }),
+      ...(name !== 'team_status' ? { replace_files:{type:'array',maxItems:9,items:{type:'string'},description:'Direct implementation only: exact existing filenames the user requested to modify. Otherwise use fresh outputs.'}, goal: { type: 'string', minLength: 1, maxLength: 16000 }, role: { type: 'string', enum: roleIds }, auto_route: { type: 'boolean' }, candidate: reviewTargetSchema, files: { type: 'array', description: 'Git-root-relative paths. Investigation: hints. Writers: strict scope. Observer: images/PDFs.', maxItems: 20, items: { type: 'string', maxLength: 1024 } } } : {}),
+      ...(name === 'team_run' ? { delivery: {enum:['candidate','direct'],description:'Implementation only. Git roots default to candidate; ordinary directories default to offline direct work.'}, implementation: {const:true,description:'Designer: generate reviewed UI candidate.'}, title: { type: 'string', maxLength: 80 } } : { job_id: { type: 'string', maxLength: 36 } }),
       stamp: { type: 'string', maxLength: 32768 },
     } },
 }));

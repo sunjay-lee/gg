@@ -1,9 +1,10 @@
+import {workspaceCapabilities, workspaceIssue} from '../../backend/workspace-policy.mjs';
 import { probeEvent } from './lifecycle-probe.mjs';
 import { tools as dispatchTools, explorerCancelTool, explorerWaitTool, templateCatalogReadTool, templateCatalogMeta } from './runtime.mjs';
 import { readConfig, cleanArgs, envelope, receipt, paneTools, taskPaneUri, withTaskSnapshot, isManualPaneLaunch, manualPaneWelcome, cleanHistoryArgs, historyTool, historyUri, historyReceipt, siwcModelCatalogDto, pluginConnectTool, createPluginConnect } from './runtime.mjs';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { createPaneReplay } from './pane-replay.mjs';
+import { createPaneReplay, identity } from './pane-replay.mjs';
 import { createLiveRead, activityTool } from './live-read.mjs';
 import { createDurablePane } from './durable-pane.mjs';
 import { createPresetControl, presetBeginTool, presetApplyTool, templateBeginTool, templateApplyTool, pendingConfigTool } from './preset-control.mjs';
@@ -34,6 +35,7 @@ try {
   const resourceUri = c.experimentalTeamHistory ? historyUri : taskPaneUri;
   const resourcesEnabled = c.experimentalTaskPane || c.experimentalTeamHistory;
   const binding = await import('../../backend/conversation-tool-dispatch.mjs');
+  const external=c.currentWorkspace ? await import('../../backend/external-work.mjs') : null;
   if (mode === 'hook') {
     let input = '';
     for await (const chunk of process.stdin) { input += chunk; if (Buffer.byteLength(input) > 4 * 1024 * 1024) throw Error(); }
@@ -51,20 +53,36 @@ try {
       else {
         let args;
         try {
-          args = name === 'team_history' ? cleanHistoryArgs(inputArgs, false, true) : cleanArgs(name, inputArgs);
+          args = name === 'team_external' ? external.externalArgs(inputArgs) : name === 'team_history' ? cleanHistoryArgs(inputArgs, false, true) : cleanArgs(name, inputArgs);
         } catch (error) {
-          const spec = [...dispatchTools, historyTool, explorerWaitTool, explorerCancelTool].find(tool => tool.name === name);
+          const spec = [...dispatchTools, historyTool, explorerWaitTool, explorerCancelTool, ...(external ? [external.externalTool] : [])].find(tool => tool.name === name);
           const fields = spec?.inputSchema.required || [];
           out.reason = 'Invalid arguments for ' + name + '. ' + (fields.length ? 'Required fields: ' + fields.join(', ') + '. ' : '') +
-            'Read the host tool schema, correct the arguments and retry.';
+            (name === 'team_external' ? error.message + ' ' : '') + 'Read the host tool schema, correct the arguments and retry.';
           throw error;
+        }
+        if (c.currentWorkspace && i.workspacePaths?.length !== 1) {
+          out.reason = i.workspacePaths?.length > 1 ? '团队一次只能使用一个工作区。' : '宿主尚未提供当前工作区。';
+          throw Error();
+        }
+        if (name === 'team_external') {
+          try {
+            args.proof=await external.prepareExternal({stateDir:c.stateDir,root:i.workspacePaths[0],conversationId:i.conversationId},args);
+          } catch(error) {out.reason=error.code ? '外部数据文件或任务不可用，请检查路径和任务状态。' : error.message;throw error;}
         }
         const token = binding.issueConversationToolDispatch(c.dispatchConfig, { workspacePaths: i.workspacePaths, conversationId: i.conversationId, toolName: toolNames[name], args });
         const stamp = Buffer.from(JSON.stringify({ root: i.workspacePaths[0], conversationId: i.conversationId, token })).toString('base64url');
         if (stamp.length > 32768) throw Error();
         out = { decision: 'allow', overwrite: wrapped ? { Arguments: { ...inputArgs, stamp } } : { stamp } };
+        if (name==='team_external') {
+          const fields={stamp,proof:args.proof};
+          const action={read:'读取',create:'新建',replace:'覆盖'}[args.operation];
+          out={decision:'force_ask',reason:action+'工作区外文件 '+args.path+'。用途：'+args.reason,
+            permissionOverrides:[(args.operation==='read'?'read_file':'write_file')+'('+args.path+')'],
+            overwrite:wrapped ? {Arguments:{...inputArgs,...fields}} : fields};
+        }
       }
-    } catch {}
+    } catch (error) { if (error.workspaceIssue) out.reason = error.message; }
     send(out);
   } else {
     const siwc = c.pluginAccount ? (await import('../../backend/siwc-session-controller.mjs'))
@@ -108,18 +126,19 @@ try {
       ...(siwc ? {} : { codexBin: c.codexBin, allowedCodexBins: [c.codexBin], codexHome: c.codexHome }),
       model: c.model, modelPolicy: c.modelPolicy,
       ...(siwc ? { siwcStateDir: c.pluginStateDir, appServerBin: c.appServerBin } : {}), waitMs: 15_000 });
-    const replay = c.experimentalTeamHistory ? createPaneReplay({ roots: c.projects }) : undefined;
-    const live = c.experimentalTeamHistory ? createLiveRead({ roots: c.projects }) : undefined;
-    const durable = c.experimentalTeamHistory ? createDurablePane({ directory: c.stateDir, roots: c.projects, key: c.dispatchConfig.key }) : undefined;
+    const scopeOptions = c.currentWorkspace ? {rootAllowed: root => !workspaceIssue(root,c.stateDir)} : {};
+    const replay = c.experimentalTeamHistory ? createPaneReplay({ ...scopeOptions, roots: c.projects }) : undefined;
+    const live = c.experimentalTeamHistory ? createLiveRead({ ...scopeOptions, roots: c.projects }) : undefined;
+    const durable = c.experimentalTeamHistory ? createDurablePane({ ...scopeOptions, directory: c.stateDir, roots: c.projects, key: c.dispatchConfig.key }) : undefined;
     // Expiry must not depend on somebody reopening the original conversation.
     // This cleans only the signed projection, never the underlying job records.
     durable?.sweep();
     const sweepTimer = durable && setInterval(() => durable.sweep(), 60 * 60 * 1000).unref();
 
     let ownerRegistry;
-    if (c.experimentalTeamHistory && c.projects.length > 1) {
+    if (c.experimentalTeamHistory && (c.currentWorkspace || c.projects.length > 1)) {
       ownerRegistry = (await import('../../backend/preset-owner-registry.mjs')).createPresetOwnerRegistry({
-        stateDir: c.stateDir, key: c.dispatchConfig.key, projects: c.projects });
+        stateDir: c.stateDir, key: c.dispatchConfig.key, currentWorkspace:c.currentWorkspace, projects: c.projects });
     }
     let pendingStore, pendingExpiry;
     if (c.experimentalTeamHistory) {
@@ -135,7 +154,7 @@ try {
         pendingStore = undefined;
       }
     }
-    const presets = c.experimentalTeamHistory ? createPresetControl({ roots: c.projects, stateDir: c.stateDir, model: c.model,
+    const presets = c.experimentalTeamHistory ? createPresetControl({ ...scopeOptions, roots: c.projects, stateDir: c.stateDir, model: c.model,
       modelPolicy: c.modelPolicy, codexBin: c.codexBin, codexHome: c.codexHome, siwcController: siwc,
       resolveOwner: conversationId => ownerRegistry?.resolve(conversationId),
       pendingEnrollment: conversationId => ownerRegistry?.pendingEnrollment(conversationId), pendingStore }) : undefined;
@@ -189,7 +208,7 @@ try {
           }
           if (m.method === 'initialize') result = { protocolVersion: '2024-11-05', capabilities: { tools: {}, ...(resourcesEnabled ? { resources: {} } : {}) }, serverInfo: { name: 'agent-team-global', version: '1.0.0' } };
           else if (m.method === 'ping') result = {};
-           else if (m.method === 'tools/list') result = { tools: [...paneTools(c.experimentalTaskPane), ...(c.experimentalTeamHistory ? [historyTool, activityTool, presetBeginTool, presetApplyTool, modelCatalogTool, accountStatusTool, templateBeginTool, templateApplyTool, pendingConfigTool, templateCatalogReadTool] : []), ...(pluginConnect ? [explorerWaitTool, explorerCancelTool, pluginConnectTool] : [])] };
+           else if (m.method === 'tools/list') result = { tools: [...paneTools(c.experimentalTaskPane), ...(external ? [external.externalTool] : []), ...(c.experimentalTeamHistory ? [historyTool, activityTool, presetBeginTool, presetApplyTool, modelCatalogTool, accountStatusTool, templateBeginTool, templateApplyTool, pendingConfigTool, templateCatalogReadTool] : []), ...(pluginConnect ? [explorerWaitTool, explorerCancelTool, pluginConnectTool] : [])] };
           else if (m.method === 'resources/list' && resourcesEnabled) result = { resources: [{ uri: resourceUri, name: c.experimentalTeamHistory ? 'Team history' : 'Task snapshot', mimeType: 'text/html;profile=mcp-app' }] };
           else if (m.method === 'resources/read' && resourcesEnabled) {
             if (m.params?.uri !== resourceUri) throw Error();
@@ -254,7 +273,7 @@ try {
                // not contain the optional SessionStart registry module.
                try {
                  ownerRegistry ||= (await import('../../backend/preset-owner-registry.mjs'))
-                   .createPresetOwnerRegistry({ stateDir: c.stateDir, key: c.dispatchConfig.key, projects: c.projects });
+                   .createPresetOwnerRegistry({ stateDir: c.stateDir, key: c.dispatchConfig.key, currentWorkspace:c.currentWorkspace, projects: c.projects });
                } catch {}
                result = presets.begin(m.params.arguments, m.params._meta);
               send({ jsonrpc: '2.0', id, result }); return;
@@ -280,10 +299,26 @@ try {
                 const lease = live?.existing(m.params._meta, {restore:true});
                 if (lease) manualResult = { ...manualResult, _meta: { ...manualResult._meta, 'gg/activityLease': lease } };
               }
+              if (c.currentWorkspace) {
+                const owner=identity(m.params._meta)?.owner;
+                const issue=ownerRegistry.issue(owner);
+                manualResult._meta={...manualResult._meta, ...(issue ? {'gg/workspaceIssue':issue}
+                  : {'gg/workspaceCapabilities':workspaceCapabilities(ownerRegistry.resolve(owner).project)})};
+              }
               send({ jsonrpc: '2.0', id, result: manualResult });
               return;
             }
             if (!Object.hasOwn(toolNames, name)) throw Error();
+            if (name==='team_external') {
+              const args=external.externalArgs(m.params.arguments,true), scope=envelope(args.stamp);
+              binding.consumeConversationToolDispatch(c.dispatchConfig,{workspacePaths:[scope.root],conversationId:scope.conversationId,
+                toolName:toolNames[name],args:{...args,stamp:scope.token}});
+              try {
+                const data=await external.performExternal({...scope,stateDir:c.stateDir},args);
+                send({jsonrpc:'2.0',id,result:{content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data}});
+              } catch(error) {send({jsonrpc:'2.0',id,result:{isError:true,content:[{type:'text',text:error.code?'文件访问未完成，请检查目标状态。':error.message}]}});}
+              return;
+            }
             const args = name === 'team_history' ? cleanHistoryArgs(m.params.arguments, true, true) : cleanArgs(name, m.params.arguments, true), e = envelope(args.stamp);
             if (name === 'team_explorer_wait') {
               if (backgroundWaits.has(id)) throw Error();

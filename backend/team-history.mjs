@@ -27,6 +27,7 @@ export async function collectTeamHistory(call) {
     id: text(r.id, 128), label: text(r.label, 256),
     model: r.source === 'host' || r.source === 'antigravity' || r.model === null ? null : text(r.model, 256),
     ...(['host', 'codex', 'antigravity', 'disabled'].includes(r.source) ? { source: r.source } : {}),
+    ...(r.source === 'codex' && ['minimal','low','medium','high','xhigh'].includes(r.binding?.effort) ? {effort:r.binding.effort} : {}),
     ...(r.source === 'antigravity' && ['inherit', 'flash', 'pro'].includes(r.binding?.tier) ? { tier: r.binding.tier } : {}),
   }));
   const bundle = { version: 1, capturedAt: new Date().toISOString(), preset: text(panel.preset, 256),

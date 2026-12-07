@@ -24,7 +24,7 @@ export function installGlobal({ home, projects, codexBin, appServerBin, model, c
   if (typeof accountModels !== 'boolean') throw Error('accountModels must be boolean');
   if (typeof experimentalTaskPane !== 'boolean') throw Error('experimentalTaskPane must be boolean');
   if (typeof experimentalTeamHistory !== 'boolean' || (experimentalTeamHistory && experimentalTaskPane)) throw Error('Select at most one experimental pane (boolean)');
-  if (!home || !projects?.length || (!pluginAccount && (!codexBin || !model || !codexHome))) throw Error('Explicit home, projects, codexBin, model, codexHome required in legacy mode');
+  if (!home || !Array.isArray(projects) || (!pluginAccount && !projects.length) || (!pluginAccount && (!codexBin || !model || !codexHome))) throw Error('Explicit home, projects, codexBin, model, codexHome required in legacy mode');
   if (pluginAccount && (codexBin !== undefined || codexHome !== undefined || accountModels)) throw Error('Plugin account cannot use legacy Codex options');
   if (appServerBin !== undefined) {
     if (!pluginAccount || typeof appServerBin !== 'string' || !appServerBin.startsWith('/')) throw Error('Expected absolute --app-server-bin in plugin-account mode');
@@ -57,7 +57,7 @@ export function installGlobal({ home, projects, codexBin, appServerBin, model, c
   try {
     temp = mkdtempSync(join(parent, '.agent-team-global-stage-'));
     const stage = join(temp, 'package');
-    const config = { version: 1, key: randomBytes(32).toString('hex'), ledger: join(privateDir, 'ledger'), stateDir: join(privateDir, 'jobs'), projects: roots,
+    const config = { version: 1, key: randomBytes(32).toString('hex'), ledger: join(privateDir, 'ledger'), stateDir: join(privateDir, 'jobs'), projects: roots, ...(pluginAccount && !roots.length ? {workspacePolicy:"current"} : {}),
        ...(appServerBin ? { appServerBin } : {}), ...(!pluginAccount ? { codexBin, codexHome } : {}), ...(model !== undefined ? { model } : {}),
        ...(accountModels || pluginAccount ? { modelPolicy: 'account-catalog' } : {}),
        ...(pluginAccount ? { pluginAccount: true, pluginStateDir: join(privateDir, 'siwc') } : {}),
