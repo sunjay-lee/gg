@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
+<title>团队动态</title>
+<style>
+:root{font:13px/1.5 ui-sans-serif,system-ui,sans-serif;color:#26312c;background:#f3f5f1;--muted:#69756e;--line:#dce2dc;--accent:#276f58;--field:#fff;--field-text:#18221c;color-scheme:light}
+:root[data-theme="dark"]{color:#e0e8e2;background:#171c19;--muted:#b8c2bb;--line:#49534d;--accent:#9ce0ba;--field:#101411;--field-text:#f3f7f4;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0}main{max-width:580px;margin:auto;padding:13px 12px}header{border-bottom:1px solid var(--line);padding:0 0 10px}.head{display:flex;justify-content:space-between;align-items:center;gap:8px}h1{font-size:14px;margin:0;font-weight:650}.scope{font-size:10px;color:var(--muted);margin:5px 0 0}.status{color:var(--accent);font-size:10px;letter-spacing:.08em}.note{margin:12px 0;color:var(--muted);font-size:11px}#content[hidden]{display:none}.role{margin-top:9px}.role-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;width:100%;padding:6px 5px;border:0;border-bottom:1px solid var(--line);background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}.role-toggle:hover,.task:hover,.task:focus-visible{background:color-mix(in srgb,var(--accent) 9%,transparent)}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.role-name{font-weight:600}.role-meta{display:block;color:var(--muted);font-size:10px;overflow-wrap:anywhere}.role-count{color:var(--muted);font-size:10px}.role-tasks{padding-left:10px;border-left:1px solid var(--line);margin-left:5px}.task{display:block;width:100%;text-align:left;padding:7px 5px;border:0;border-bottom:1px solid var(--line);background:transparent;color:inherit;font:inherit;cursor:pointer;overflow-wrap:anywhere}.title{font-weight:600}.task-status{float:right;margin-left:8px;color:var(--muted);font-size:10px}.detail-head{display:flex;align-items:flex-start;gap:9px;margin:14px 0}.back{flex:none;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}.detail-title{font:600 18px/1.3 ui-serif,Georgia,serif;overflow-wrap:anywhere;margin:1px 0}.detail-meta{font-size:11px;color:var(--muted);margin:4px 0 12px}.turn{border-top:1px solid var(--line);padding:10px 0}.label{font-size:10px;color:var(--accent);font-weight:650;margin-bottom:4px}.text{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 9px}.text:last-child{margin-bottom:0}.empty{padding:14px 0;color:var(--muted);font-size:12px}.roster{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:11px 0}.roster[hidden]{display:none}.roster-card{padding:7px 8px;border:1px solid var(--line);border-radius:5px}.roster-card strong{display:block;font-size:11px}.roster-card span{display:block;overflow-wrap:anywhere;color:var(--muted);font-size:10px}
+.preset-panel{margin:8px 0}.preset-hint{margin:4px 0;color:var(--muted);font-size:11px}.preset-editor{border:1px solid var(--line);border-radius:5px;padding:7px 9px}.preset-editor summary{cursor:pointer;font-weight:600}.preset-editor summary:focus-visible,.preset-editor select:focus-visible,.preset-editor input:focus-visible,.preset-editor button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.preset-body{padding-top:8px}.preset-scope,.preset-help{color:var(--muted);font-size:11px;margin:4px 0 8px}.account-section{padding:7px 8px;margin:0 0 12px;border:1px solid var(--line);border-radius:5px}.account-heading{font-size:12px;margin:0 0 4px}.account-control{margin:7px 0}.account-control>summary{cursor:pointer;color:var(--accent);font-size:12px;font-weight:650}.account-control a{display:inline-block;margin:4px 0;padding:6px 9px;border:1px solid var(--line);border-radius:4px;color:inherit;text-decoration:none}.account-command{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;align-items:center}.account-command input{width:100%;min-width:0;font-family:ui-monospace,monospace}.account-command .preset-help{grid-column:1/-1}.preset-editor label{display:block;font-size:11px;margin:7px 0 3px}.preset-editor select,.preset-editor input{font:inherit;color:var(--field-text);background:var(--field);border:1px solid var(--line);border-radius:4px;padding:6px 8px;max-width:100%;min-height:34px}.preset-editor option{color:var(--field-text);background:var(--field)}.preset-editor option:disabled{color:var(--field-text)!important;-webkit-text-fill-color:var(--field-text);opacity:1}.template-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.preset-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.preset-actions button,.draft-action{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:4px;padding:6px 9px;cursor:pointer}.preset-actions button:disabled{opacity:.55;cursor:not-allowed}.preset-review{margin-top:8px;padding:8px;border-left:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);font-size:11px}.preset-review[hidden],.preset-editor[hidden],.preset-hint[hidden],#preset-controls[hidden],#template-catalog[hidden]{display:none!important}.binding-edit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px 8px;margin:8px 0}.binding-edit strong{grid-column:1/-1;font-size:11px}.binding-edit label{margin:0}.binding-edit select{width:100%;min-width:0}
+  .pending-team{border:1px solid var(--line);border-radius:5px;padding:8px;margin:8px 0}.pending-team h2{font-size:12px;margin:0 0 4px}
+ .template-view[hidden],#template-agent-picker[hidden],#template-role-editor[hidden]{display:none!important}.template-row,.agent-row,.choice-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:8px;margin:5px 0;border:1px solid var(--line);border-radius:5px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}.template-row small,.agent-row small{color:var(--muted);font-size:10px}.template-row:hover,.agent-row:hover,.choice-row:hover{border-color:var(--accent)}#template-list{margin:8px 0}.template-view h2{margin-bottom:8px}.template-view select,.template-view input{width:100%;min-width:0}.template-view button:disabled{opacity:.5;cursor:not-allowed}.template-role-field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:5px;align-items:center;margin:7px 0}.template-role-field select{width:100%}.template-conflict{border-color:#b87531}
+[hidden]{display:none!important}
+main:has(#preset-editor:not([hidden])) :is(.current-config,.roster,#notice,#content,header),
+#preset-editor:not(:has(#template-list-view:not([hidden]))) .account-section,
+#template-action-view:has(#template-delete-actions:not([hidden])) > .preset-actions:not(#template-delete-actions),
+#conversation-view:has(#conversation-role-editor:not([hidden])) > :not(#conversation-role-editor),
+#template-work-view:has(#template-role-editor:not([hidden])) > :not(#template-role-editor):not(#template-work-status),
+#template-work-view:has(#template-agent-picker:not([hidden])) > :not(#template-agent-picker){display:none}
+.activity-running::before{content:"";display:inline-block;width:.72em;height:.72em;margin-right:.45em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-.08em;animation:team-spin 1s linear infinite}
+@keyframes team-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.activity-running::before{animation:none}}
+</style>
+</head>
+<body><main><header><div class="head"><h1>团队动态</h1><span class="status" aria-hidden="true"></span></div><p id="scope" class="scope"></p></header><div hidden aria-hidden="true"><p id="pending-team-status"></p><button id="pending-team-stage"></button><button id="pending-team-cancel"></button><div id="pending-team-review"></div><button id="pending-team-confirm"></button><button id="pending-team-dismiss"></button></div><section id="preset-panel" class="preset-panel" aria-label="当前配置"><div class="current-config"><strong hidden id="current-config-name">读取中…</strong><button id="conversation-open" class="draft-action" type="button">编辑本对话配置</button><button id="edit-config" class="draft-action" type="button">模板与账号</button></div><p id="preset-message" class="preset-hint" role="status" aria-live="polite" hidden></p><section id="preset-editor" class="preset-editor" hidden aria-label="团队配置">
+ <p id="template-status" class="preset-help" role="status" aria-live="polite"></p>
+ <section id="conversation-view" class="template-view" hidden aria-label="本对话团队">
+ <h2 class="account-heading">本对话团队</h2><p class="preset-help">角色和模型的更改只用于本对话之后的新任务。</p>
+ <div id="conversation-roles"></div><div id="conversation-role-editor" hidden></div>
+ <div class="preset-actions"><button id="conversation-save" class="draft-action" type="button" disabled>保存到本对话</button><button id="conversation-back" class="draft-action" type="button">返回</button></div></section>
+ <section id="template-list-view" class="template-view" aria-label="选择模板"><h2 class="account-heading">选择模板</h2><div id="template-list"></div><button id="template-create-open" class="draft-action" type="button">新建模板</button><button id="template-manager-back" class="draft-action" type="button">返回</button></section>
+ <section id="template-name-view" class="template-view" hidden aria-label="新建模板"><h2 class="account-heading">新建模板</h2><label for="template-name">模板名称</label><input id="template-name" type="text" maxlength="48" autocomplete="off"><div class="preset-actions"><button id="template-name-continue" class="draft-action" type="button">继续编辑</button><button id="template-name-cancel" class="draft-action" type="button">返回</button></div></section>
+ <section id="template-action-view" class="template-view" hidden aria-label="模板操作"><h2 id="template-action-title" class="account-heading"></h2><div class="preset-actions"><button id="template-action-apply" class="draft-action" type="button">应用</button><button id="template-action-default" class="draft-action" type="button" hidden>设为全局默认</button><button id="template-action-edit" class="draft-action" type="button">编辑</button><button id="template-action-delete" class="draft-action" type="button">删除</button><button id="template-action-back" class="draft-action" type="button">返回</button></div><p id="template-delete-confirm" class="preset-help" hidden>删除后，引用此模板的模板保留现有角色设置。已应用的对话配置不变。</p><div id="template-delete-actions" class="preset-actions" hidden><button id="template-delete-confirm-button" class="draft-action" type="button">确认删除</button><button id="template-delete-cancel" class="draft-action" type="button">返回</button></div></section>
+ <section id="template-work-view" class="template-view" hidden aria-label="编辑模板"><h2 id="template-work-title" class="account-heading"></h2><div id="template-conflict" class="preset-review" hidden role="status"><button id="template-reload" class="draft-action" type="button">载入最新版本</button></div><label for="template-base">继承模板</label><select id="template-base" aria-label="继承模板"></select><p class="preset-help">可直接编辑角色；有其他模板时也可选择继承。</p><div id="template-agent-list"></div><div class="preset-actions"><button id="template-agent-add" class="draft-action" type="button">添加角色</button><button id="template-agent-remove" class="draft-action" type="button">移除本地覆盖</button></div><div id="template-agent-picker" hidden></div><div id="template-role-editor" hidden></div><p id="template-work-status" class="preset-help" role="status" aria-live="polite"></p><div class="preset-actions"><button id="template-work-save" class="draft-action" type="button">保存</button><button id="template-work-save-apply" class="draft-action" type="button">保存并应用</button><button id="template-work-cancel" class="draft-action" type="button">返回</button></div></section>
+ <details class="account-section"><summary>插件账号</summary><div aria-label="SIWC 账号插件全局"><h2 class="account-heading">SIWC 账号（插件全局）</h2><p class="preset-scope">账号适用于此插件的所有项目和对话。</p><p id="account-status" class="preset-help" role="status" aria-live="polite">登录状态尚未检查。</p><div id="account-actions"></div><p id="account-link-feedback" class="preset-help" role="status" aria-live="polite"></p></div></details>
+ <div hidden><div id="preset-controls"></div><div id="preset-review"></div><button id="preset-confirm"></button><button id="preset-cancel"></button><button id="edit-cancel"></button><button id="template-manager-open"></button><p id="template-manager-status"></p><input id="template-create-name"><div id="template-manager-review"></div><button id="template-manager-confirm"></button><button id="template-manager-cancel"></button><div id="draft-controls"></div><input id="draft-name"><button id="draft-save"></button><p id="draft-status"></p><button id="template-save-new"></button><div id="template-create-area"></div><button id="template-create-submit"></button><button id="template-delete-selected"></button></div>
+</section></section><div class="roster" hidden aria-label="团队角色"></div><p id="notice" class="note" role="status" aria-live="polite">等待宿主同步团队状态。</p><section id="content" hidden aria-live="polite" aria-atomic="true"></section></main>
+<script>
+const requiredRoles=['explorer','reviewer','oracle'];
+const roleLabels={explorer:'Explorer',reviewer:'Reviewer',oracle:'Oracle',designer:'Designer',fixer:'Fixer',observer:'Observer'};
+function configuredRoles(bindings){return Object.keys(roleLabels).filter(role=>requiredRoles.includes(role)||Object.hasOwn(bindings||{},role))}
+function providerAllowed(role,provider){return provider==='disabled'||(role!=='observer'||provider==='antigravity')&&(role!=='fixer'||provider==='codex')}
+function completeBindings(raw){
+ const bindings=validateBindings(raw);
+ return bindings&&requiredRoles.every(role=>Object.hasOwn(bindings,role))?bindings:null
+}
+const root=document.querySelector('#content'),notice=document.querySelector('#notice'),scope=document.querySelector('#scope'),roster=document.querySelector('.roster');
+const editor=document.querySelector('#preset-editor'),editorControls=document.querySelector('#preset-controls'),editorReview=document.querySelector('#preset-review'),editorConfirm=document.querySelector('#preset-confirm'),editorCancel=document.querySelector('#preset-cancel');
+const configSummary=document.querySelector('#edit-config'),currentConfigName=document.querySelector('#current-config-name'),editCancelButton=document.querySelector('#edit-cancel'),editorMessage=document.querySelector('#preset-message'),accountStatus=document.querySelector('#account-status');
+const draftControls=document.querySelector('#draft-controls'),draftName=document.querySelector('#draft-name'),draftSave=document.querySelector('#draft-save'),draftStatus=document.querySelector('#draft-status');
+const templateStatus=document.querySelector('#template-status'),templateListView=document.querySelector('#template-list-view'),templateList=document.querySelector('#template-list'),templateNameView=document.querySelector('#template-name-view'),templateNameInput=document.querySelector('#template-name'),templateActionView=document.querySelector('#template-action-view'),templateActionTitle=document.querySelector('#template-action-title'),templateWorkView=document.querySelector('#template-work-view'),templateWorkTitle=document.querySelector('#template-work-title'),templateBase=document.querySelector('#template-base'),templateAgentList=document.querySelector('#template-agent-list'),templateAgentPicker=document.querySelector('#template-agent-picker'),templateRoleEditor=document.querySelector('#template-role-editor'),templateWorkStatus=document.querySelector('#template-work-status'),templateConflict=document.querySelector('#template-conflict'),templateReload=document.querySelector('#template-reload');
+const pendingStatus=document.querySelector('#pending-team-status'),pendingStage=document.querySelector('#pending-team-stage'),pendingCancel=document.querySelector('#pending-team-cancel'),pendingReview=document.querySelector('#pending-team-review'),pendingConfirm=document.querySelector('#pending-team-confirm'),pendingDismiss=document.querySelector('#pending-team-dismiss');
+  let editorReceipt=null,editorPlan=null,editorRequest=null,editorEpoch=0,editorTimeout=null,editorFields=[],beginRequest=null,beginEpoch=0,beginTimeout=null,beginRetryUsed=false,draftBindings={},draftTouched=new Set(),draftModelTouched=new Set(),draftDirty=false,conversationDraftLoaded=false,editing=false,templateCatalog=null,selectedTemplateId=null,templateEditorReceipt=null,templateBeginRequest=null,templateBeginTimeout=null,templateMutationRequest=null,templateMutationTimeout=null,templatePlan=null,templateEpoch=0,applyIntent=null,modelCatalog=null,pendingModelCatalog=null,defaultPreset=null,modelCatalogError=false,accountRequest=null,accountGeneration=0,accountTimeout=null,accountState='unchecked',pluginAccount=null,controlPageRequest=null,controlPageTimeout=null,loginStartRequest=null,loginStartTimeout=null,templateScreen='list',workingTemplateName='',workingDefinition=null,workingIsNew=false,workingBaseline=null,workingDirty=false,workingRole='',workingDefinitionConflict=false,applyAfterTemplateSave=false,catalogReadRequest=null,catalogReadTimeout=null,catalogReadTimer=null,catalogReadGeneration=0,catalogMutationSequence=0,templateCatalogError=false;
+ let lease=null,pollTimer=null,pollTimeout=null,pollInflight=null,pollGeneration=0,savedSelection=null,savedExpansion=null,pendingTeam=null,pendingRequest=null,pendingPlan=null,pendingTimer=null,pendingExpiryTimer=null,neutralWelcome=false,knownScopedView=false,welcomeHandled=false;
+function text(v,max=8192){if(typeof v!=='string')return null;const out=v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g,'�').trim();return new TextEncoder().encode(out).length<=max?out:null}
+function el(tag,value,cls){const n=document.createElement(tag);n.textContent=value;if(cls)n.className=cls;return n}
+ function revokeEditor(){editorEpoch++;editorReceipt=null;editorPlan=null;editorRequest=null;editorFields=[];if(editorTimeout!==null){clearTimeout(editorTimeout);editorTimeout=null}editorConfirm.disabled=false;editorCancel.disabled=false;editorReview.replaceChildren();editorReview.hidden=true;editorConfirm.hidden=true;editorCancel.hidden=true;editorControls.replaceChildren();editorControls.hidden=true;draftSave.disabled=true;syncTemplateActions()}
+function resetDraft(roles=[]){draftBindings={};draftTouched.clear();draftModelTouched.clear();draftDirty=false;conversationDraftLoaded=false;draftName.value='';for(const role of roles)if(role.binding&&Object.hasOwn(roleLabels,role.id))draftBindings[role.id]=role.binding;else if(defaultPreset?.bindings?.[role.id])draftBindings[role.id]=defaultPreset.bindings[role.id];if(!Object.keys(draftBindings).length&&defaultPreset)draftBindings={...defaultPreset.bindings};renderDraft()}
+const conversationOpen=document.querySelector('#conversation-open');
+const conversationView=document.querySelector('#conversation-view'), conversationRoles=document.querySelector('#conversation-roles'),
+ conversationRoleEditor=document.querySelector('#conversation-role-editor'), conversationSave=document.querySelector('#conversation-save');
+let conversationBindings=null, conversationRevision=null, confirmConversationSave=false;
+ function cleanEditor(){conversationBindings=null;conversationRevision=null;confirmConversationSave=false;applyIntent=null;revokeEditor();resetDraft();editing=false;editor.hidden=true;draftStatus.textContent=''}
+ function finishConfigApply(message){
+  const returnButton=templateScreen==='conversation'?conversationOpen:configSummary;
+  clearTemplateManager();
+  cleanEditor();
+  editorMessage.textContent=message;
+  editorMessage.hidden=false;
+  returnButton.focus()
+ }
+ function effectiveConfigName(){return displayPresetName(editorReceipt?.initialTeam?.id||editorReceipt?.active||snapshot?.preset||defaultPreset?.id||templateCatalog?.templates.find(t=>t.id==='default')?.id)}
+function cancelBegin(){beginEpoch++;beginRequest=null;if(beginTimeout!==null){clearTimeout(beginTimeout);beginTimeout=null}}
+function cancelAccount(state='stale'){accountGeneration++;accountRequest=null;if(accountTimeout!==null){clearTimeout(accountTimeout);accountTimeout=null}accountState=state}
+function accountText(state){
+  if(state==='loading')return '正在安全读取 SIWC 插件账号状态…';
+  if(state==='stale')return '插件账号状态检查已取消或过期；重新检查可刷新。';
+  if(state==='error')return '插件账号状态读取失败；请重新检查。';
+  if(state==='legacy')return '当前服务未提供 SIWC 插件账号状态；旧版 Codex 登录信息不能代表插件账号。';
+  if(state==='connected')return pluginAccount?.planAuthorized?'SIWC 插件账号：已连接，已允许使用 ChatGPT 订阅。':'SIWC 插件账号：已连接，但尚未允许使用 ChatGPT 订阅。';
+  if(state==='disconnected')return 'SIWC 插件账号：未连接。';
+  return 'SIWC 插件账号状态未知；旧版账号状态不作为插件登录凭据。';
+ }
+function parsePluginAccount(meta){
+  const value=meta?.['gg/pluginAccount'];if(!value||typeof value!=='object'||Array.isArray(value)||value.version!==1||!['connected','disconnected','unknown'].includes(value.status)||typeof value.planAuthorized!=='boolean')return null;
+   let controlPage=null;if(typeof value.controlPage==='string'&&value.controlPage.length<=256){try{const u=new URL(value.controlPage);if(u.protocol==='http:'&&u.hostname==='127.0.0.1'&&!!u.port&&Number(u.port)>0&&Number(u.port)<=65535&&/^\/confirm\/[A-Za-z0-9_-]{43}$/.test(u.pathname)&&!u.username&&!u.password&&!u.search&&!u.hash)controlPage=value.controlPage}catch{}}
+  return {version:1,status:value.status,planAuthorized:value.planAuthorized,controlPage};
+ }
+ function validPending(value){
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join(',')!=='bindings,expiresAt,id,preset'||typeof value.id!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(value.id)||!validPresetName(value.preset)||!Number.isSafeInteger(value.expiresAt)||value.expiresAt<=0||value.expiresAt>8640000000000000||!value.bindings||typeof value.bindings!=='object'||Array.isArray(value.bindings))return null;
+  const bindings=completeBindings(value.bindings);if(!bindings)return null;
+  return {id:value.id,expiresAt:value.expiresAt,preset:value.preset,bindings}
+ }
+ function pendingEnvelope(value){
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).join(',')!=='pending')return undefined;
+  if(value.pending===null)return null;
+  return validPending(value.pending)||undefined
+ }
+ function sameBindings(a,b){
+ return Object.keys(roleLabels).every(role=>sameTemplateFields(a?.[role]??{provider:'disabled'},b?.[role]??{provider:'disabled'}))
+}
+ function renderPending(value){
+  pendingTeam=value;renderRoster();pendingStage.disabled=!!pendingRequest||!completeBindings(draftBindings);
+  pendingCancel.hidden=!value;pendingCancel.disabled=!!pendingRequest;
+  if(pendingExpiryTimer!==null){clearTimeout(pendingExpiryTimer);pendingExpiryTimer=null}
+  if(!value){pendingStatus.textContent='没有待用配置。此处不会识别当前对话。';return}
+  const expiry=new Date(value.expiresAt),remaining=value.expiresAt-Date.now();
+  pendingStatus.textContent=remaining<=0?`待用配置“${value.preset}”已过期；它不是已保存或已应用的对话设置。`:`待用配置：“${value.preset}” · 到期 ${expiry.toLocaleString()}。仅供之后新建的一个对话使用；尚未保存或应用，也不是永久默认配置。`;
+  if(remaining>0)pendingExpiryTimer=setTimeout(()=>{renderRoster();refreshPendingStatus()},Math.min(remaining,2147483647))
+ }
+ function pendingCall(action,args={},expected=null){
+  if(pendingRequest?.action==='status'){pendingRequest=null;if(pendingTimer!==null){clearTimeout(pendingTimer);pendingTimer=null}}
+  if(pendingRequest)return;
+  const id=++requestId;pendingRequest={id,action,expected,templateEpoch};pendingStage.disabled=true;pendingCancel.disabled=true;pendingStatus.textContent=action==='stage'?'正在暂存待用配置；尚未收到宿主确认…':action==='cancel'?'正在取消待用配置；尚未收到宿主确认…':'正在读取待用配置状态…';
+  pendingTimer=setTimeout(()=>{if(pendingRequest?.id===id){pendingRequest=null;pendingTimer=null;loadUnboundConversation();if(action==='stage'&&unboundConversationEditor())renderConversationRoles();pendingStatus.textContent='待用配置操作超时，结果未确认。请重新检查状态；没有将它报告为已完成。';if(action==='stage'&&editing)templateStatusText('配置应用超时，尚未确认。');pendingStage.disabled=false;pendingCancel.disabled=!pendingTeam}},10000);
+  parent.postMessage({jsonrpc:'2.0',id,method:'tools/call',params:{name:'team_pending_config',arguments:{action,...args}}},'*')
+ }
+ function refreshPendingStatus(){pendingCall('status')}
+ function clearPendingReview(){pendingPlan=null;pendingReview.replaceChildren();pendingReview.hidden=true;pendingConfirm.hidden=true;pendingDismiss.hidden=true;pendingConfirm.textContent='确认暂存'}
+ function stagePendingReview(){
+  if(pendingRequest)return;
+  if(!completeBindings(draftBindings)){pendingStatus.textContent='本地草稿尚未完整；请先完成角色设置。';return}
+  const preset=draftName.value.trim()||'即将开始的对话';
+  pendingPlan={preset,bindings:Object.fromEntries(configuredRoles(draftBindings).map(r=>[r,{...draftBindings[r]}]))};
+  pendingReview.replaceChildren(el('strong','请确认暂存给即将开始的对话：'),el('p',`配置名称：${preset}`,'preset-help'));
+  for(const role of configuredRoles(pendingPlan.bindings))pendingReview.append(el('p',`${roleLabels[role]}：${bindingValue(pendingPlan.bindings[role])}`,'preset-help'));
+  pendingReview.append(el('p','这只设置一个有期限的全局待用项；不是保存、当前对话应用或永久默认。待用项可能供随后新建的对话读取。','preset-help'));
+  pendingReview.hidden=false;pendingConfirm.hidden=false;pendingDismiss.hidden=false;pendingConfirm.focus()
+ }
+ function cancelPendingReview(){clearPendingReview()}
+ pendingStage.addEventListener('click',stagePendingReview);
+ pendingConfirm.addEventListener('click',()=>{if(!pendingPlan||pendingRequest)return;if(pendingPlan.action==='cancel'){const id=pendingPlan.id;clearPendingReview();pendingCall('cancel',{id,confirm:true});return}const expected={preset:pendingPlan.preset,bindings:pendingPlan.bindings};pendingCall('stage',{preset:pendingPlan.preset,bindings:pendingPlan.bindings,confirm:true},expected);clearPendingReview()});
+ pendingDismiss.addEventListener('click',cancelPendingReview);
+ pendingCancel.addEventListener('click',()=>{if(!pendingTeam)return;pendingPlan={action:'cancel',id:pendingTeam.id};pendingReview.replaceChildren(el('strong','确认取消待用配置？'),el('p',`待用配置“${pendingTeam.preset}”将被清除；这不会更改任何对话。`,'preset-help'));pendingReview.hidden=false;pendingConfirm.hidden=false;pendingDismiss.hidden=false;pendingConfirm.textContent='确认取消待用配置';pendingDismiss.focus()});
+ function renderAccountActions(){
+  const root=document.querySelector('#account-actions');if(!root)return;root.replaceChildren();
+  const refresh=el('button','重新检查插件账号与模型目录');refresh.type='button';refresh.className='draft-action';refresh.setAttribute('aria-label','重新检查插件账号与模型目录');refresh.addEventListener('click',readAccountAndModels);root.append(refresh);
+  if(accountState==='disconnected'||accountState==='connected'&&!pluginAccount?.planAuthorized){const connect=el('button','连接 ChatGPT');connect.type='button';connect.className='draft-action';connect.setAttribute('aria-label','连接 ChatGPT');connect.disabled=!!loginStartRequest||!!controlPageRequest;connect.addEventListener('click',()=>beginPluginLogin(connect));root.append(connect);root.append(el('p',accountState==='connected'?'插件账号已连接，但尚未允许使用 ChatGPT 订阅。连接流程可更新授权；完成后返回并重新检查。':'点击后开始官方 ChatGPT 登录；完成授权后返回此面板并重新检查。不会自动认定登录成功。','preset-help'))}
+  if(accountState!=='connected')return;
+  const disclosure=document.createElement('details');disclosure.className='account-control';disclosure.append(el('summary',accountState==='connected'?'断开插件账号…':'连接插件账号…'));
+  const message=accountState==='connected'?'此操作仅管理 SIWC 插件账号，不会退出或更改官方 Codex、其他 CLI 或原生 Gemini 登录。影响本插件的所有项目和对话；不更改任务历史。':'连接后可在此插件的所有项目和对话中使用，不会登录官方 Codex，也不会更改原生 Gemini 账号。';
+  disclosure.append(el('p',message,'preset-help'));
+  if(pluginAccount?.controlPage){const p=el('p','点击后由宿主打开本机私密账号控制页；请在该页面核对并确认。链接不会自动打开、显示或复制到日志；此面板不发送账号变更、OAuth 回调或令牌。','preset-help');const button=el('button',accountState==='connected'?'前往确认断开':'前往确认连接');button.type='button';button.className='draft-action';button.setAttribute('aria-label',button.textContent);button.disabled=!!controlPageRequest;button.addEventListener('click',()=>openControlPage(button));p.append(button);disclosure.append(p)}else disclosure.append(el('p','本机安全账号控制页暂不可用。请稍后重新检查；此面板不会执行账号变更。','preset-help'));
+  root.append(disclosure)
+ }
+ function clearControlPageRequest(message=''){
+  if(controlPageTimeout!==null){clearTimeout(controlPageTimeout);controlPageTimeout=null}
+  if(controlPageRequest?.button)controlPageRequest.button.disabled=false;
+  controlPageRequest=null;
+  const feedback=document.querySelector('#account-link-feedback');if(feedback)feedback.textContent=message;
+ }
+ function clearLoginStartRequest(message=''){
+  if(loginStartTimeout!==null){clearTimeout(loginStartTimeout);loginStartTimeout=null}
+  if(loginStartRequest?.button)loginStartRequest.button.disabled=false;
+  loginStartRequest=null;
+  const feedback=document.querySelector('#account-link-feedback');if(feedback)feedback.textContent=message;
+ }
+ function beginPluginLogin(button){
+  if(loginStartRequest||controlPageRequest)return;
+  const id=++requestId;loginStartRequest={id,button};button.disabled=true;
+  const feedback=document.querySelector('#account-link-feedback');if(feedback)feedback.textContent='正在请求官方 ChatGPT 登录地址…';
+  loginStartTimeout=setTimeout(()=>{if(loginStartRequest?.id===id)clearLoginStartRequest('登录请求超时。可重新点击“连接 ChatGPT”重试；登录状态尚未改变。')},10000);
+  parent.postMessage({jsonrpc:'2.0',id,method:'tools/call',params:{name:'team_account_connect_start',arguments:{}}},'*');
+ }
+ function validAuthorizationUrl(value){
+  if(typeof value!=='string'||value.length>4096||!/^https:\/\/auth\.openai\.com\/api\/accounts\/authorize(?:\?[^\s#]*)?$/.test(value))return false;
+  try{const u=new URL(value);return u.protocol==='https:'&&u.hostname==='auth.openai.com'&&!u.port&&!u.username&&!u.password&&u.pathname==='/api/accounts/authorize'&&!u.hash}
+  catch{return false}
+ }
+ function openAuthorizationUrl(value,button){
+  if(!validAuthorizationUrl(value)){clearLoginStartRequest('宿主没有返回有效的官方登录地址；请重试。登录状态未改变。');return}
+  clearLoginStartRequest();
+  const id=++requestId;controlPageRequest={id,button,kind:'login'};
+  button.disabled=true;
+  const feedback=document.querySelector('#account-link-feedback');if(feedback)feedback.textContent='正在请求宿主打开官方 ChatGPT 登录页…';
+  controlPageTimeout=setTimeout(()=>{if(controlPageRequest?.id===id)clearControlPageRequest('宿主未确认打开登录页。请检查宿主支持后重试；登录状态未改变。')},10000);
+  parent.postMessage({jsonrpc:'2.0',id,method:'ui/open-link',params:{url:value}},'*');
+ }
+ function openControlPage(button){
+  if(controlPageRequest||!pluginAccount?.controlPage)return;
+  const id=++requestId;controlPageRequest={id,button,kind:'logout'};
+  button.disabled=true;
+  const feedback=document.querySelector('#account-link-feedback');if(feedback)feedback.textContent='正在请求宿主打开本机账号控制页…';
+  controlPageTimeout=setTimeout(()=>{if(controlPageRequest?.id===id)clearControlPageRequest('宿主未确认打开请求。请检查宿主支持后重试；没有执行账号更改。')},10000);
+  parent.postMessage({jsonrpc:'2.0',id,method:'ui/open-link',params:{url:pluginAccount.controlPage}},'*');
+ }
+ function readAccountAndModels(){
+  clearControlPageRequest();clearLoginStartRequest();cancelAccount('loading');accountState='loading';pluginAccount=null;modelCatalog=null;pendingModelCatalog=null;modelCatalogError=false;renderDraft();accountStatus.textContent=accountText('loading');renderAccountActions();
+ const generation=accountGeneration,id=++requestId;accountRequest={id,generation};accountTimeout=setTimeout(()=>{if(accountRequest?.id===id&&accountRequest.generation===generation){accountRequest=null;accountState='stale';accountStatus.textContent=accountText('stale');renderAccountActions();renderDraft()}},10000);
+ parent.postMessage({jsonrpc:'2.0',id,method:'tools/call',params:{name:'team_account_status_read',arguments:{}}},'*');
+ modelCatalogRequest=++requestId;const modelId=modelCatalogRequest;parent.postMessage({jsonrpc:'2.0',id:modelId,method:'tools/call',params:{name:'team_model_catalog_read',arguments:{}}},'*');
+}
+ function showBeginRetry(message){
+  editorMessage.textContent=message;
+  const retry=el('button','重试本对话编辑权限');retry.type='button';retry.className='draft-action';retry.setAttribute('aria-label','重试本对话编辑权限');retry.addEventListener('click',()=>beginPresetEdit());editorMessage.append(retry);editorMessage.hidden=false;
+ }
+ function beginFailure(){const intent=applyIntent,requested=!!intent;cancelBegin();applyIntent=null;if(editing&&templateScreen==='conversation'){
+ confirmConversationSave=false;conversationView.inert=false;if(unboundConversationEditor()){loadUnboundConversation();return}templateStatusText('尚未取得当前对话的角色配置。');
+ showBeginRetry('请在目标对话内打开团队侧栏。');return
+ }if(!requested){editorMessage.hidden=true;renderDraft();return}templateStatusText('宿主尚未确认当前对话，配置未应用。可再次点击应用。');if(neutralWelcome&&!knownScopedView){editorMessage.hidden=true;draftStatus.textContent='未绑定到现有对话；应用将设置后续新对话。';renderDraft();return}editorMessage.hidden=true;draftStatus.textContent='编辑未完成；草稿保留。'}
+ function beginPresetEdit({historyRetry=false}={}){if(beginRequest||editorReceipt)return;editorMessage.hidden=true;draftStatus.textContent=historyRetry?'已收到宿主确认的本对话团队历史；正在安全重试编辑权限。草稿保留，尚未获准应用…':'正在读取本对话配置并申请编辑权限；尚未确认前不能应用。';const id=++requestId,generation=++beginEpoch;beginRequest={id,generation};beginTimeout=setTimeout(()=>{if(beginRequest?.id===id)beginFailure()},10000);parent.postMessage({jsonrpc:'2.0',id,method:'tools/call',params:{name:'team_preset_begin',arguments:{action:'edit'}}},'*')}
+ function reflectAppliedPreset(active){
+ if(!snapshot)return;
+ snapshot.preset=active;
+ for(const id of Object.keys(activeBindings||{})){
+  if(!snapshot.roles.some(role=>role.id===id))snapshot.roles.push({id,label:roleLabels[id]||id})
+ }
+ for(const role of snapshot.roles){
+  const binding=activeBindings?.[role.id]??(role.id!=='orchestrator'?{provider:'disabled'}:null);
+  if(binding)Object.assign(role,{source:binding.provider,model:binding.model??null,tier:binding.tier??null})
+ }
+ if(!selected)renderList()
+}
+function resetReview(){if(editorRequest!==null)return;editorPlan=null;editorReview.replaceChildren();editorReview.hidden=true;editorConfirm.hidden=true;editorCancel.hidden=true;editorConfirm.disabled=false;editorCancel.disabled=false;editorConfirm.textContent='确认并继续';editorCancel.textContent='取消'}
+function validateEditor(value){
+ const validName=s=>typeof s==='string'&&s===s.trim()&&Array.from(s).length<=48&&/^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u.test(s);
+  if(!value||typeof value!=='object'||typeof value.token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(value.token)||!validName(value.active)||!Array.isArray(value.presets)||!value.presets.length||value.presets.length>16||typeof value.revision!=='string'||!/^[0-9a-f]{64}$/.test(value.revision)||value.model!==null&&text(value.model,128)===null||!['pinned','account-catalog'].includes(value.modelPolicy))return null;
+ const presets=[],ids=new Set();for(const p of value.presets){if(!p||!validName(p.id)||ids.has(p.id)||!p.bindings)return null;ids.add(p.id);const bindings=completeBindings(p.bindings);if(!bindings)return null;
+  presets.push({id:p.id,bindings})}
+  if(!ids.has(value.active))return null;
+  let draft=null;if(value.draft!==undefined){if(!value.draft||typeof value.draft!=='object'||!validName(value.draft.preset)||!value.draft.bindings)return null;const bindings=completeBindings(value.draft.bindings);if(!bindings)return null;draft={preset:value.draft.preset,bindings}}
+   const catalog=value.templateCatalog===undefined?null:validateCatalog(value.templateCatalog);if(value.templateCatalog!==undefined&&!catalog)return null;
+    const initialTeam=value.initialTeam&&validateDefault({id:value.initialTeam.preset,bindings:value.initialTeam.bindings});
+    return {initialTeam,conversationConfigured:value.conversationConfigured===true,token:value.token,active:value.active,revision:value.revision,model:value.model,modelPolicy:value.modelPolicy,presets,catalog,draft}
+}
+function editorFromMeta(meta){const raw=meta?.['gg/presetEditor'];return raw?{...raw,...(meta['gg/templateCatalog']?{templateCatalog:meta['gg/templateCatalog']}:{})}:null}
+
+function bindingValue(b){if(b.provider==='disabled')return '不可用';return b.provider==='antigravity'?`原生 Gemini · ${b.tier}`:`Codex · ${b.model||'适配器默认'}${b.effort?` · ${b.effort}`:''}`}
+function safeAgentName(s){return typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(s)&&!['__proto__','prototype','constructor'].includes(s)}
+function validBinding(b){if(!b||typeof b!=='object'||Array.isArray(b))return false;if(b.provider==='disabled')return Object.keys(b).length===1;if(b.provider==='antigravity')return ['provider','tier'].every(k=>Object.hasOwn(b,k))&&Object.keys(b).length===2&&['inherit','flash','pro'].includes(b.tier);if(b.provider!=='codex'||!Object.keys(b).every(k=>['provider','model','effort'].includes(k))||!Object.hasOwn(b,'model')||!(b.model===null||typeof b.model==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(b.model)))return false;return b.effort===undefined||typeof b.model==='string'&&typeof b.effort==='string'&&/^[A-Za-z0-9_-]{1,32}$/.test(b.effort)}
+function validateDefinition(raw){if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).sort().join(',')!=='agents,base'||raw.base!==null&&(!validPresetName(raw.base)||['__proto__','prototype','constructor'].includes(raw.base))||!raw.agents||typeof raw.agents!=='object'||Array.isArray(raw.agents)||Object.keys(raw.agents).length>64)return null;const agents=Object.create(null);for(const [role,binding]of Object.entries(raw.agents)){if(!Object.hasOwn(roleLabels,role)||!validBinding(binding)||!providerAllowed(role,binding.provider))return null;agents[role]={...binding}}return {base:raw.base,agents}}
+function validateBindings(raw){if(!raw||typeof raw!=='object'||Array.isArray(raw)||!Object.keys(raw).length||Object.keys(raw).length>64)return null;const bindings=Object.create(null);for(const [role,binding]of Object.entries(raw)){if(!Object.hasOwn(roleLabels,role)||!validBinding(binding)||!providerAllowed(role,binding.provider))return null;bindings[role]={...binding}}return bindings}
+function validateCatalog(raw){if(!raw||typeof raw!=='object'||!Array.isArray(raw.templates)||raw.templates.length>64||typeof raw.revision!=='string'||!/^[0-9a-f]{64}$/.test(raw.revision))return null;const ids=new Set(),templates=[];for(const t of raw.templates){if(!t||typeof t.id!=='string'||!validPresetName(t.id)||ids.has(t.id))return null;const bindings=validateBindings(t.bindings);if(!bindings)return null;ids.add(t.id);const definition=t.definition===undefined?{base:null,agents:{...bindings}}:validateDefinition(t.definition);if(!definition)return null;templates.push({id:t.id,bindings,definition})}if(raw.defaultTemplate!==undefined&&raw.defaultTemplate!==null&&!ids.has(raw.defaultTemplate))return null;return {revision:raw.revision,templates,...(raw.defaultTemplate!==undefined?{defaultTemplate:raw.defaultTemplate}:{})}}
+  function validateModels(raw){if(!raw||typeof raw!=='object'||raw.status!=='ready'||raw.source!=='siwc'||!['pinned','account-catalog'].includes(raw.modelPolicy)||!Array.isArray(raw.models)||raw.models.length>512)return null;const seen=new Set(),models=[];for(const m of raw.models){if(!m||typeof m.id!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(m.id)||seen.has(m.id)||typeof m.label!=='string'||m.label.length>160||typeof m.selectable!=='boolean'||typeof m.hidden!=='boolean'||m.efforts!==undefined&&(!Array.isArray(m.efforts)||m.efforts.length>32||m.efforts.some(x=>typeof x!=='string'||!/^[A-Za-z0-9_-]{1,32}$/.test(x))||new Set(m.efforts).size!==m.efforts.length))return null;seen.add(m.id);models.push({id:m.id,label:m.label,selectable:m.selectable&&!m.hidden,hidden:m.hidden,...m.efforts?{efforts:[...m.efforts]}:{}})}if(raw.defaultModel!==undefined&&(!models.some(m=>m.id===raw.defaultModel&&m.selectable)))return null;models.policy=raw.modelPolicy;models.defaultModel=raw.defaultModel||null;return models}
+function validateDefault(raw){if(!raw||typeof raw!=='object'||!validPresetName(raw.id)||!raw.bindings)return null;const bindings=completeBindings(raw.bindings);if(!bindings)return null;return {id:raw.id,bindings}}
+function validPresetName(s){return typeof s==='string'&&s===s.trim()&&Array.from(s).length<=48&&/^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u.test(s)}
+const PANEL_PRESET_NAME='Panel configuration';
+function displayPresetName(name){return name===PANEL_PRESET_NAME?'自定义配置':name==='default'||!name?'默认配置':name}
+function catalogTemplate(name){return templateCatalog?.templates.find(t=>t.id===name)||null}
+function definitionCopy(value){return JSON.parse(JSON.stringify(value))}
+function templateDefinition(t){return t?.definition||{base:null,agents:definitionCopy(t?.bindings||{})}}
+let installationBindings=null;
+function resolveWorkingBindings(definition){const base=definition.base?catalogTemplate(definition.base)?.bindings:null;return Object.assign(Object.create(null),base||installationBindings||defaultPreset?.bindings||{},definition.agents||{})}
+function resolveTemplateBindings(t){return t?.bindings||null}
+// 模板只含对象和标量。MCP 回执与文件读取可能采用不同键序，应按字段和值确认保存。
+function sameTemplateFields(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object')return false;
+ const keys=Object.keys(a);
+ return keys.length===Object.keys(b).length&&keys.every(key=>Object.hasOwn(b,key)&&sameTemplateFields(a[key],b[key]))
+}
+function baseWouldCycle(candidate){let current=candidate,seen=new Set();while(current){if(current===workingTemplateName||seen.has(current))return true;seen.add(current);current=catalogTemplate(current)?.definition?.base||null}return false}
+function setTemplateScreen(screen){if(!templateMutationRequest)templatePlan=null;applyIntent=null;templateScreen=screen;for(const [name,node] of [['conversation',conversationView],['list',templateListView],['name',templateNameView],['actions',templateActionView],['work',templateWorkView]])node.hidden=name!==screen}
+function templateStatusText(value){templateStatus.textContent=value||''}
+function templateCatalogFailure(reason='模板文件读取失败。'){templateCatalogError=true;const message=`${reason} 请检查或修复模板 JSON；稍后会自动重试。`;templateStatusText(message);if(templateScreen==='work'){if(workingDirty){workingDefinitionConflict=true;templateWorkStatus.textContent=`${message} 本地修改仍保留，保存已暂停。`}else templateWorkStatus.textContent=message;renderTemplateWork()}else renderTemplateCatalog()}
+function renderTemplateCatalog(){
+ templateList.replaceChildren();
+ for(const t of templateCatalog?.templates||[]){const row=el('button','');row.type='button';row.className='template-row';row.setAttribute('aria-label',`选择模板 ${t.id}`);row.append(el('span',t.id),el('small',t.id===templateCatalog.defaultTemplate?'全局默认':'模板'));row.addEventListener('click',()=>{selectedTemplateId=t.id;openTemplateActions(t.id)});templateList.append(row)}
+ if(templateCatalog?.defaultTemplate===null)templateList.append(el('p','未设置全局默认模板。新对话由 Gemini 主管处理。','preset-help'));
+ const waiting=!templateCatalog&&!templateCatalogError;
+ if(waiting)templateList.append(el('p','正在读取模板…','preset-help'));
+ if(templateCatalogError)templateList.append(el('p','模板列表暂不可用；可等待重试或返回。','preset-help'));
+}
+function reservedNewName(name){return name!=='mixed-team'&&['default','mixed-team'].includes(name.toLowerCase())}
+function syncTemplateActions(){const busy=!!templateMutationRequest||!!templatePlan;
+ templateWorkView.inert=busy;templateActionView.inert=busy;
+ const save=document.querySelector('#template-work-save'),saveApply=document.querySelector('#template-work-save-apply');if(save)save.disabled=busy||templateCatalogError||workingDefinitionConflict;if(saveApply)saveApply.disabled=busy||templateCatalogError||workingDefinitionConflict;const edit=document.querySelector('#template-action-edit'),del=document.querySelector('#template-action-delete');if(edit)edit.disabled=busy;if(del)del.disabled=busy;}
+function renderTemplateAgentList(){
+ templateAgentList.replaceChildren();const effective=resolveWorkingBindings(workingDefinition),local=Object.keys(workingDefinition.agents);
+ const names=[...new Set([...Object.keys(effective),...local])];
+ if(!names.length)templateAgentList.append(el('p','尚未添加角色设置。','preset-help'));
+ for(const role of names){const row=el('button','');row.type='button';row.className='agent-row';row.setAttribute('aria-label',`编辑角色 ${role}`);const binding=workingDefinition.agents[role]||effective[role];row.append(el('span',`${roleLabels[role]||role}${workingDefinition.agents[role]?' · 本模板':workingDefinition.base?' · 继承':' · 基础设置'}`),el('small',binding?bindingValue(binding):'尚未设置'));row.addEventListener('click',()=>openTemplateRole(role,workingDefinition.agents[role]||effective[role]||null));templateAgentList.append(row)}
+}
+function renderTemplateWork(){
+ templateWorkTitle.textContent=workingTemplateName;templateBase.replaceChildren();const choices=(templateCatalog?.templates||[]).filter(t=>t.id!==workingTemplateName&&!baseWouldCycle(t.id));
+ if(choices.length){const none=el('option','不继承模板');none.value='';templateBase.append(none)}
+ for(const t of choices){const o=el('option',t.id);o.value=t.id;templateBase.append(o)}
+ if(workingDefinition.base&&!([...templateBase.children].some(o=>o.value===workingDefinition.base))){const o=el('option',`${workingDefinition.base}（不可用）`);o.value=workingDefinition.base;o.disabled=true;templateBase.append(o)}
+ templateBase.value=workingDefinition.base||'';templateBase.disabled=!choices.length||workingDefinitionConflict||!!templateMutationRequest;
+ const effective=resolveWorkingBindings(workingDefinition);
+ document.querySelector('#template-agent-add').hidden=availableAgentNames().every(role=>Object.hasOwn(effective,role));
+ document.querySelector('#template-agent-remove').hidden=!Object.keys(workingDefinition.agents).length;
+ templateReload.hidden=workingIsNew||templateCatalogError||!catalogTemplate(workingTemplateName);
+ renderTemplateAgentList();document.querySelector('#template-work-save').disabled=!!templateMutationRequest||workingDefinitionConflict;document.querySelector('#template-work-save-apply').disabled=!!templateMutationRequest||workingDefinitionConflict;templateConflict.hidden=!workingDefinitionConflict;syncTemplateActions()
+}
+function renderDefaultAction(name){
+ const button=document.querySelector('#template-action-default');
+ button.hidden=templateCatalog?.defaultTemplate===undefined;
+ button.textContent=templateCatalog?.defaultTemplate===name?'取消全局默认':'设为全局默认';
+}
+function openTemplateActions(name){selectedTemplateId=name;const t=catalogTemplate(name);if(!t){setTemplateScreen('list');return}templateActionTitle.textContent=t.id;renderDefaultAction(name);document.querySelector('#template-action-delete').hidden=false;document.querySelector('#template-action-edit').hidden=false;document.querySelector('#template-delete-confirm').hidden=true;document.querySelector('#template-delete-actions').hidden=true;setTemplateScreen('actions')}
+function openTemplateWork(name,isNew=false){
+ selectedTemplateId=name;workingTemplateName=name;workingIsNew=isNew;const item=catalogTemplate(name);workingDefinition=isNew?{base:null,agents:Object.create(null)}:definitionCopy(templateDefinition(item));workingBaseline=definitionCopy(workingDefinition);workingDirty=false;workingDefinitionConflict=false;workingRole='';roleDraftBinding=null;templateWorkStatus.textContent=isNew?'点角色修改设置。':'修改此模板的工作副本；保存前不会影响模板或对话。';document.querySelector('#template-agent-picker').hidden=true;templateRoleEditor.hidden=true;renderTemplateWork();setTemplateScreen('work')
+}
+function availableAgentNames(){const all=new Set(Object.keys(roleLabels));for(const t of templateCatalog?.templates||[])for(const k of Object.keys(t.bindings))all.add(k);for(const p of editorReceipt?.presets||[])for(const k of Object.keys(p.bindings))all.add(k);for(const k of Object.keys(defaultPreset?.bindings||{}))all.add(k);return [...all].filter(safeAgentName)}
+function openAgentPicker(mode){templateAgentPicker.replaceChildren();const local=Object.keys(workingDefinition.agents),effective=resolveWorkingBindings(workingDefinition);const options=availableAgentNames().filter(role=>mode==='add'?!Object.hasOwn(effective,role):local.includes(role));templateAgentPicker.hidden=false;if(!options.length){templateAgentPicker.append(el('p',mode==='add'?'没有可添加的角色设置。':'没有可删除的本地角色设置。','preset-help'))}for(const role of options){const b=el('button',`${roleLabels[role]||role}${mode==='remove'?' · 删除本地覆盖':''}`);b.type='button';b.className='choice-row';b.addEventListener('click',()=>{if(mode==='remove'){delete workingDefinition.agents[role];workingDirty=true;templateAgentPicker.hidden=true;templateWorkStatus.textContent=`已从工作副本移除 ${roleLabels[role]||role} 覆盖；保存后才会生效。`;renderTemplateWork();return}openTemplateRole(role,effective[role]||null,true)});templateAgentPicker.append(b)}
+ const back=el('button','返回');back.type='button';back.className='draft-action';back.addEventListener('click',()=>{templateAgentPicker.hidden=true});templateAgentPicker.append(back)
+}
+let roleDraftBinding=null,roleFromPicker=false;
+function openTemplateRole(role,binding,fromPicker=false){roleFromPicker=fromPicker;workingRole=role;roleDraftBinding=binding?{...binding}:{provider:'disabled'};renderTemplateRole();templateAgentPicker.hidden=true;templateRoleEditor.hidden=false}
+function renderTemplateRole(){
+ const local=templateScreen==='conversation';
+ const roleEditor=local?conversationRoleEditor:templateRoleEditor, status=local?templateStatus:templateWorkStatus;
+ roleEditor.replaceChildren();roleEditor.hidden=false;roleEditor.append(el('h3',`${roleLabels[workingRole]||workingRole} 设置`,'account-heading'));
+ const current=roleDraftBinding||{},provider=document.createElement('select');provider.setAttribute('aria-label',`${workingRole} 提供方`);for(const [value,label]of [['disabled','不可用'],['antigravity','原生 Gemini'],['codex','ChatGPT 订阅模型']]){if(!providerAllowed(workingRole,value))continue;const o=el('option',label);o.value=value;provider.append(o)}provider.value=current.provider||'';
+ const tier=document.createElement('select');tier.setAttribute('aria-label',`${workingRole} 宿主档位`);for(const [value,label]of [['','选择档位'],['inherit','继承宿主选择'],['flash','Flash'],['pro','Pro']]){const o=el('option',label);o.value=value;tier.append(o)}tier.value=current.tier||'';
+ const model=document.createElement('select');model.setAttribute('aria-label',`${workingRole} 模型`);const allowed=accountState==='connected'&&pluginAccount?.planAuthorized?(modelCatalog||[]):[];const known=allowed.find(m=>m.id===current.model);if(current.model&&!known){const o=el('option',`${current.model}（当前值不可更改）`);o.value=current.model;o.disabled=true;model.append(o)}for(const m of allowed){if(!m.selectable)continue;const o=el('option',m.label);o.value=m.id;model.append(o)}model.value=current.model||'';
+ const effort=document.createElement('select');effort.setAttribute('aria-label',`${workingRole} 推理力度`);const modelInfo=allowed.find(m=>m.id===(current.model||model.value)),efforts=modelInfo?.efforts||[];for(const [v,label]of [['','默认'],...efforts.map(v=>[v,v])]){const o=el('option',label);o.value=v;effort.append(o)}if(current.effort&&!efforts.includes(current.effort)){const o=el('option',`${current.effort}（保留当前值）`);o.value=current.effort;effort.append(o)}effort.value=current.effort||'';
+ if(workingRole==='fixer')roleEditor.append(el('p','Fixer 使用 GPT 在隔离目录生成候选修改，需要启用 GPT Reviewer 独立复核。','preset-help'));
+ if(workingRole==='observer')roleEditor.append(el('p','Observer 使用原生 Gemini 检查任务中指定的图片或 PDF。','preset-help'));
+ const providerRow=el('div','');providerRow.className='template-role-field';providerRow.append(el('label','提供方'),provider);const tierRow=el('div','');tierRow.className='template-role-field';tierRow.append(el('label','宿主档位'),tier);const modelRow=el('div','');modelRow.className='template-role-field';modelRow.append(el('label','模型'),model);const effortRow=el('div','');effortRow.className='template-role-field';effortRow.append(el('label','推理力度'),effort);
+ const sync=()=>{tierRow.hidden=provider.value!=='antigravity';modelRow.hidden=provider.value!=='codex';const selected=allowed.find(m=>m.id===model.value);effortRow.hidden=provider.value!=='codex'||!selected?.efforts?.length;};
+ provider.addEventListener('change',()=>{roleDraftBinding=provider.value==='disabled'?{provider:'disabled'}:provider.value==='antigravity'?{provider:'antigravity',tier:''}:provider.value==='codex'?{provider:'codex',model:''}:null;renderTemplateRole()});
+ tier.addEventListener('change',()=>{roleDraftBinding={provider:'antigravity',tier:tier.value}});
+ model.addEventListener('change',()=>{const old=roleDraftBinding||{},info=allowed.find(m=>m.id===model.value);roleDraftBinding={provider:'codex',model:model.value,...old.model===model.value&&old.effort&&info?.efforts?.includes(old.effort)?{effort:old.effort}:{}};renderTemplateRole()});
+ effort.addEventListener('change',()=>{if(!roleDraftBinding||roleDraftBinding.provider!=='codex')return;if(effort.value)roleDraftBinding.effort=effort.value;else delete roleDraftBinding.effort});
+ sync();roleEditor.append(providerRow,tierRow,modelRow,effortRow);const actions=el('div','');actions.className='preset-actions';const save=el('button','完成');save.type='button';save.className='draft-action';save.addEventListener('click',()=>{if(!validBinding(roleDraftBinding)||roleDraftBinding.provider==='codex'&&typeof roleDraftBinding.model!=='string'||roleDraftBinding.provider==='codex'&&roleDraftBinding.effort&&!allowed.find(m=>m.id===roleDraftBinding.model)?.efforts?.includes(roleDraftBinding.effort)){status.textContent='请选择可用模型和有效设置；未保存未完成的角色。';return}if(local){
+   conversationBindings[workingRole]={...roleDraftBinding};roleEditor.hidden=true;renderConversationRoles();
+   templateStatusText('角色设置已暂存。点击“保存到本对话”后生效。');return
+  }
+  workingDefinition.agents[workingRole]={...roleDraftBinding};workingDirty=true;roleEditor.hidden=true;status.textContent='角色设置已更新到工作副本；保存后才会生效。';renderTemplateWork()});const cancel=el('button','返回');cancel.type='button';cancel.className='draft-action';cancel.addEventListener('click',()=>{roleEditor.hidden=true;if(!local&&roleFromPicker)openAgentPicker('add')});actions.append(save,cancel);roleEditor.append(actions)
+}
+function syncGlobalDefault(catalog){
+ if(catalog.defaultTemplate===undefined)return;
+ const row=catalog.templates.find(t=>t.id===catalog.defaultTemplate);
+ defaultPreset=row?{id:row.id,bindings:row.bindings}:{id:'仅主管',bindings:Object.fromEntries(Object.keys(roleLabels).map(r=>[r,{provider:'disabled'}]))};
+ renderRoster();
+}
+function templateCatalogResult(raw,{sequence=catalogMutationSequence}={}){
+ const fresh=validateCatalog(raw);if(!fresh){templateCatalogFailure('模板 JSON 内容无法识别。');return false}
+ if(sequence!==catalogMutationSequence)return false;
+ if(templateCatalog?.revision===fresh.revision&&templateCatalog?.defaultTemplate===fresh.defaultTemplate&&!templateCatalogError)return true;
+ const recovered=templateCatalogError;
+ templateCatalog=fresh;syncGlobalDefault(fresh);if(recovered)templateStatusText('');templateCatalogError=false;
+ if(templateScreen==='work'&&workingDefinition){
+   const next=catalogTemplate(workingTemplateName);
+   const latest=next?templateDefinition(next):null;
+   const editingRole=!templateRoleEditor.hidden;
+   let conflict='';
+   if(workingIsNew&&next) conflict='已有同名模板；请返回后重新命名。';
+   else if(!workingIsNew&&!next) conflict='此模板已在别处删除；返回模板列表。';
+   else if(!workingIsNew&&!sameTemplateFields(latest,workingBaseline)){
+     if(workingDirty||editingRole) conflict='模板文件已在别处修改；本地修改保留，保存已暂停。';
+     else {workingDefinition=definitionCopy(templateDefinition(next));workingBaseline=latest}
+   }
+   if(conflict||workingDefinitionConflict||recovered)templateWorkStatus.textContent=conflict||'模板目录已同步。';
+   workingDefinitionConflict=!!conflict;
+ }
+ if(templateScreen==='list')renderTemplateCatalog();if(templateScreen==='actions')renderDefaultAction(selectedTemplateId);if(templateScreen==='actions'&&!catalogTemplate(selectedTemplateId)){setTemplateScreen('list');renderTemplateCatalog()}if(templateScreen==='work')renderTemplateWork();return true
+}
+function renderTemplateCatalogList(){renderTemplateCatalog()}
+function stopCatalogPolling(){catalogReadGeneration++;if(catalogReadTimer!==null){clearTimeout(catalogReadTimer);catalogReadTimer=null}if(catalogReadTimeout!==null){clearTimeout(catalogReadTimeout);catalogReadTimeout=null}catalogReadRequest=null}
+function scheduleCatalogRead(){if(!editing||document.visibilityState==='hidden'||catalogReadTimer!==null)return;catalogReadTimer=setTimeout(()=>{catalogReadTimer=null;readTemplateCatalog()},5000)}
+ function readTemplateCatalog(){if(!editing||document.visibilityState==='hidden'||catalogReadRequest)return;const id=++requestId,generation=catalogReadGeneration,sequence=catalogMutationSequence;catalogReadRequest={id,generation,sequence};parent.postMessage({jsonrpc:'2.0',id,method:'tools/call',params:{name:'team_template_catalog_read',arguments:{}}},'*');catalogReadTimeout=setTimeout(()=>{if(catalogReadRequest?.id===id){catalogReadRequest=null;catalogReadTimeout=null;templateCatalogFailure('模板文件读取超时。');scheduleCatalogRead()}},8000)}
+function startCatalogPolling(){stopCatalogPolling();readTemplateCatalog()}
+function beginTemplateManager(){if(templateBeginRequest||templateMutationRequest)return;templateEditorReceipt=null;const id=++requestId;templateBeginRequest={id,generation:++templateEpoch};templateBeginTimeout=setTimeout(()=>{if(templateBeginRequest?.id===id){templateBeginRequest=null;templateBeginTimeout=null;templatePlan=null;templateStatusText('读取模板权限超时。请再次点击原操作，草稿已保留。');syncTemplateActions()}},10000);parent.postMessage({jsonrpc:'2.0',id,method:'tools/call',params:{name:'team_template_begin',arguments:{action:'manage'}}},'*');syncTemplateActions()}
+function clearTemplateManager(){workingDefinition=null;workingTemplateName='';workingDefinitionConflict=false;templateEpoch++;templateBeginRequest=null;templateEditorReceipt=null;templatePlan=null;templateMutationRequest=null;stopCatalogPolling();if(templateBeginTimeout!==null){clearTimeout(templateBeginTimeout);templateBeginTimeout=null}if(templateMutationTimeout!==null){clearTimeout(templateMutationTimeout);templateMutationTimeout=null}templateCatalog=null;templateCatalogError=false;templateStatusText('');renderTemplateCatalog()}
+function validateTemplateEditor(raw){if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).sort().join(',')!=='catalog,token'||typeof raw.token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(raw.token))return null;const catalog=validateCatalog(raw.catalog);return catalog?{token:raw.token,catalog}:null}
+function beginTemplateManagerResult(m){const request=templateBeginRequest;if(!request||m.id!==request.id)return false;templateBeginRequest=null;if(templateBeginTimeout!==null){clearTimeout(templateBeginTimeout);templateBeginTimeout=null}const meta=m.result?._meta||{},receipt=m.error||m.result?.isError?null:validateTemplateEditor(meta['gg/templateEditor']);if(!receipt){templateEditorReceipt=null;templatePlan=null;templateStatusText('未能读取模板权限。可以继续编辑，点击保存或确认删除时会重试。');syncTemplateActions();return true}templateEditorReceipt=receipt;templateCatalogResult(receipt.catalog);renderTemplateCatalog();
+ if(templatePlan){
+   if(templatePlan.catalogRevision===templateCatalog.revision&&!workingDefinitionConflict)sendTemplateMutation();
+   else {templatePlan=null;templateStatusText('模板目录已变化。请核对当前内容后再次操作。')}
+ }
+ syncTemplateActions();return true}
+function sendTemplateMutation(){if(!templateEditorReceipt||!templatePlan||templateMutationRequest||workingDefinitionConflict)return;const plan=templatePlan,id=++requestId,args={token:templateEditorReceipt.token,action:plan.action,preset:plan.preset,...plan.definition?{definition:plan.definition}:{},catalogRevision:plan.catalogRevision,confirm:true};templateStatusText(plan.action==='delete'?'正在删除模板…':plan.action.endsWith('_default')?'正在更新全局默认配置…':'正在保存模板…');templateMutationRequest={id,plan};templateEditorReceipt=null;templateMutationTimeout=setTimeout(()=>{if(templateMutationRequest?.id===id){templateMutationRequest=null;templateMutationTimeout=null;templatePlan=null;templateStatusText('模板保存结果未确认；保留工作副本并重新读取。');readTemplateCatalog();syncTemplateActions()}},10000);parent.postMessage({jsonrpc:'2.0',id,method:'tools/call',params:{name:'team_template_apply',arguments:args}},'*');syncTemplateActions()}
+function templateMutationResponse(m){const request=templateMutationRequest;if(!request||m.id!==request.id)return false;templateMutationRequest=null;if(templateMutationTimeout!==null){clearTimeout(templateMutationTimeout);templateMutationTimeout=null}catalogMutationSequence++;const {plan}=request,meta=m.result?._meta||{},fresh=Object.hasOwn(meta,'gg/templateCatalog')?validateCatalog(meta['gg/templateCatalog']):null,row=fresh?.templates.find(t=>t.id===plan.preset),confirmed=plan.action==='set_default'?fresh?.defaultTemplate===plan.preset:plan.action==='clear_default'?fresh?.defaultTemplate===null:plan.action==='delete'?!row:!!row&&sameTemplateFields(row.definition,plan.definition);if(m.error||m.result?.isError||!fresh||!confirmed){templatePlan=null;templateStatusText('模板未能保存确认；保留工作副本，重新读取后再试。');templateCatalogError=true;readTemplateCatalog();syncTemplateActions();return true}templateCatalog=fresh;templateCatalogError=false;const shouldApply=plan.applyAfterSave;templatePlan=null;syncGlobalDefault(fresh);if(plan.action.endsWith('_default')){setTemplateScreen('list');renderTemplateCatalog();templateStatusText(plan.action==='set_default'?`新对话默认使用“${plan.preset}”。`:'已取消默认模板。新对话由 Gemini 主管处理。')}else if(plan.action==='delete'){workingDefinition=null;workingTemplateName='';workingDefinitionConflict=false;selectedTemplateId=null;setTemplateScreen('list');templateStatusText(`已删除“${plan.preset}”；已应用到对话的配置不变。`);renderTemplateCatalog()}else{workingIsNew=false;workingDefinition=definitionCopy(row.definition);workingBaseline=definitionCopy(workingDefinition);workingDirty=false;workingDefinitionConflict=false;templateStatusText('');templateWorkStatus.textContent=`已保存模板“${plan.preset}”。`;selectedTemplateId=plan.preset;renderTemplateWork();if(shouldApply){templateStatusText('模板已保存；正在应用保存后的配置。');applyTemplateToConversation(row)}}syncTemplateActions();return true}
+function fixerReady(bindings){
+ if(bindings?.fixer?.provider!=='codex')return true;
+ if(!bindings.fixer.model){templateStatusText('请为 Fixer 选择具体的 GPT 模型后再应用。');return false}
+ if(bindings.reviewer?.provider!=='codex'||!bindings.reviewer.model){
+  templateStatusText('Fixer 需要独立复核。请启用 Reviewer，选择具体的 GPT 模型后再应用。');return false
+ }
+ return true
+}
+function applyTemplateToConversation(template){
+ const bindings=resolveTemplateBindings(template);
+ if(!fixerReady(bindings))return;
+ if(!bindings||!completeBindings(bindings)){
+   templateStatusText('此模板未提供全部可用角色设置，不能应用。');return
+ }
+ if(accountState==='connected'&&pluginAccount?.planAuthorized||neutralWelcome&&!knownScopedView&&!editorReceipt){
+   const missing=Object.keys(bindings).filter(role=>bindings[role].provider==='codex'&&!bindings[role].model);
+   if(missing.length){
+     const roles=missing.map(role=>roleLabels[role]||role).join('、');
+     templateStatusText(`模板“${template.id}”尚未应用。请编辑 ${roles}，选择具体的 GPT 模型后再应用。`);return
+   }
+ }
+ if(editorRequest||applyIntent||pendingRequest?.action==='stage'){
+   templateStatusText('正在应用配置…');return
+ }
+ if(!editorReceipt&&neutralWelcome&&!knownScopedView&&!snapshot&&!beginRequest){
+   applyAction(template.id,bindings);return
+ }
+ // 读取当前对话的最新修订和一次性凭证，再决定选择已有配置还是写入快照。
+ applyIntent={templateId:template.id,bindings};
+ editorReceipt=null;templateStatusText('正在确认当前对话…');beginPresetEdit()
+}
+function authorizeTemplateMutation(){
+ templateStatusText('正在确认模板权限…');beginTemplateManager();syncTemplateActions()
+}
+function planTemplateMutation(action,applyAfterSave=false){if(templateMutationRequest||templatePlan)return;
+ if(!templateCatalog||templateCatalogError){templateStatusText('暂时无法读取模板目录。正在重新读取，请稍后再试。');readTemplateCatalog();return}
+ if(workingDefinitionConflict){templateStatusText('模板已变化，请先核对冲突。');return}if(['delete','set_default','clear_default'].includes(action)){const row=catalogTemplate(selectedTemplateId);if(!row)return;templatePlan={action,preset:row.id,catalogRevision:templateCatalog.revision,epoch:templateEpoch};authorizeTemplateMutation();return}if(!validPresetName(workingTemplateName)||!validateDefinition(workingDefinition)){templateWorkStatus.textContent='请检查模板名称和角色设置。';return}if(action==='create'&&catalogTemplate(workingTemplateName)){templateWorkStatus.textContent='模板名称已存在，请换一个名称。';return}if(action==='update'&&!catalogTemplate(workingTemplateName)){templateWorkStatus.textContent='模板已被删除；不能覆盖不存在的条目。';return}const definition=validateDefinition(workingDefinition);templatePlan={action,preset:workingTemplateName,definition,catalogRevision:templateCatalog.revision,epoch:templateEpoch,applyAfterSave};authorizeTemplateMutation()}
+function reloadWorkingTemplate(){const t=catalogTemplate(workingTemplateName);if(!t){workingDefinition={base:null,agents:Object.create(null)};workingDirty=false;workingDefinitionConflict=false;setTemplateScreen('list');return}workingDefinition=definitionCopy(t.definition);workingBaseline=definitionCopy(workingDefinition);workingDirty=false;workingDefinitionConflict=false;templateWorkStatus.textContent='已载入最新模板。';renderTemplateWork()}
+function renderDraft(){
+ draftControls.replaceChildren();
+ for(const role of configuredRoles(draftBindings)){
+  const row=el('div','');row.className='binding-edit';row.append(el('strong',`${roleLabels[role]} · ${draftBindings[role]?'已知绑定':'绑定未知'}`));
+  const binding=draftBindings[role]||null,provider=document.createElement('select');provider.setAttribute('aria-label',`${roleLabels[role]} 执行方式`);
+  for(const [v,label] of [['disabled','不可用'],['antigravity','原生 Gemini'],['codex','Codex']]){if(!providerAllowed(role,v))continue;const o=el('option',label);o.value=v;provider.append(o)}
+  provider.value=binding?.provider||'';if(!binding)provider.selectedIndex=-1;
+   const tier=document.createElement('select');tier.setAttribute('aria-label',`${roleLabels[role]} 宿主派工档位`);for(const [v,label] of [['inherit','继承宿主选择'],['flash','Flash'],['pro','Pro']]){const o=el('option',label);o.value=v;tier.append(o)}
+    const model=document.createElement('select');model.setAttribute('aria-label',`${roleLabels[role]} ChatGPT 订阅模型`);const choices=accountState==='connected'&&pluginAccount?.planAuthorized?(modelCatalog||[]):[];for(const m of choices){const o=el('option',`${m.label||m.id}${m.hidden?' · 服务隐藏':''}`);o.value=m.id;o.disabled=!m.selectable;model.append(o)}
+  const initialModel=binding?.model||(accountState==='connected'&&pluginAccount?.planAuthorized&&modelCatalog?.policy==='account-catalog'?modelCatalog.defaultModel:null);if(initialModel&&choices.some(m=>m.id===initialModel&&m.selectable))model.value=initialModel;else model.selectedIndex=-1;
+  tier.value=binding?.tier||'inherit';
+  const providerLabel=el('label',`${roleLabels[role]} 执行方式`),settingLabel=el('label',binding?.provider==='codex'?'ChatGPT 订阅模型':'宿主派工档位');
+  const sync=()=>{settingLabel.hidden=provider.value==='disabled';tier.hidden=provider.value!=='antigravity';model.hidden=provider.value!=='codex';settingLabel.textContent=provider.value==='codex'?'ChatGPT 订阅模型':'宿主派工档位'};
+  const changed=()=>{draftTouched.add(role);draftDirty=true;draftStatus.textContent=modelCatalogError?'无法读取已接入账户的模型目录；草稿仍保留，订阅模型不可更改。':'草稿有未应用的更改。';resetReview();sync()};
+  sync();provider.addEventListener('change',()=>{draftBindings[role]=provider.value==='disabled'?{provider:'disabled'}:provider.value==='antigravity'?{provider:'antigravity',tier:tier.value}:provider.value==='codex'?{provider:'codex',model:null}:null;changed()});
+  tier.addEventListener('change',()=>{draftBindings[role]={provider:'antigravity',tier:tier.value};changed()});
+  model.addEventListener('change',()=>{if(!model.value)return;draftBindings[role]={provider:'codex',model:model.value};changed()});
+  row.append(providerLabel,provider,settingLabel,tier,model);draftControls.append(row)
+ }
+   const futureAllowed=editing&&neutralWelcome&&!knownScopedView&&!beginRequest&&!modelCatalogRequest&&completeBindings(draftBindings);
+   draftSave.disabled=!editorReceipt&&!futureAllowed;
+   draftStatus.textContent=modelCatalogError?'模型目录暂不可用。':!editorReceipt?(defaultPreset?`默认配置：${defaultPreset.id}`:'选择模板，或稍后重试。'):draftDirty?'已修改当前配置。':conversationDraftLoaded&&editorReceipt.draft?`已恢复草稿；当前配置仍为 ${effectiveConfigName()}。`:!modelCatalog?'正在读取模型…':`当前配置：${effectiveConfigName()}`;
+}
+draftName.addEventListener('input',()=>{draftDirty=true;conversationDraftLoaded=false;draftStatus.textContent=modelCatalogError?'模型目录读取失败；草稿仍保留，订阅模型不可更改。':'本地草稿有未保存的更改。';resetReview()});
+ function applyAction(name,bindings,action='save'){
+  if(!fixerReady(bindings))return;
+  if(editorRequest||applyIntent||pendingRequest?.action==='stage'){templateStatusText('正在应用配置…');return}
+  templateStatusText('正在应用配置…');
+  if(!completeBindings(bindings)){templateStatusText('请先为所有角色选择有效设置。');return}
+  if(!editorReceipt){
+   if(editing&&neutralWelcome&&!knownScopedView&&!snapshot){draftStatus.textContent='正在为后续新对话应用…';pendingCall('stage',{preset:name,bindings,confirm:true},{preset:name,bindings});return}
+   applyIntent={name,bindings:Object.fromEntries(configuredRoles(bindings).map(r=>[r,{...bindings[r]}])),action};draftStatus.textContent='正在确认当前对话…';beginPresetEdit();return
+  }
+  showReview(action,name,bindings);if(!editorPlan){templateStatusText(editorReview.textContent||'当前配置不可用，请核对后重试。');return}editorReview.hidden=true;editorConfirm.hidden=true;editorCancel.hidden=true;sendEditorAction()
+ }
+ function applyDraftNow(){
+  const base=templateCatalog?.templates.find(t=>t.id===selectedTemplateId)||defaultPreset;
+  const unchanged=!!base&&sameBindings(draftBindings,base.bindings);
+  const existing=unchanged&&editorReceipt?.presets.find(p=>p.id===base.id&&sameBindings(p.bindings,base.bindings));
+  const name=existing?base.id:!editorReceipt&&unchanged?base.id:PANEL_PRESET_NAME;
+  applyAction(name,draftBindings,existing?'select':'save')
+ }
+function showReview(action,preset,bindings){
+ const active=editorReceipt.presets.find(p=>p.id===editorReceipt.active),lines=[];
+ if(!active)return;
+  if(!validPresetName(preset)||(action==='save'&&preset==='default')){const message=action==='save_template'&&!String(preset||'').trim()?'请填写共享模板名称；这与插件账号状态和本对话编辑权限是两件独立的事。':preset==='default'?'default 是内置预设，不能覆盖。':'请输入有效名称（最多 48 个字符）。';editorReview.replaceChildren(el('span',message));editorReview.hidden=false;editorPlan=null;editorConfirm.hidden=true;editorCancel.hidden=true;return}
+ for(const role of configuredRoles(bindings))if(!validBinding(bindings[role])){editorReview.replaceChildren(el('span',`${roleLabels[role]} 配置未知；请明确选择提供方和设置后再预览。`));editorReview.hidden=false;editorPlan=null;editorConfirm.hidden=true;editorCancel.hidden=true;return}
+ if(editorReceipt.modelPolicy==='pinned'&&editorReceipt.model)for(const role of configuredRoles(bindings)){const b=bindings[role];if(b.provider==='codex'&&b.model!==editorReceipt.model){editorReview.replaceChildren(el('span',`${roleLabels[role]} 受固定模型限制，只能使用已配置模型 ${editorReceipt.model}。`));editorReview.hidden=false;editorPlan=null;editorConfirm.hidden=true;editorCancel.hidden=true;return}}
+ let beforeBindings=active.bindings;
+ if(action==='select')lines.push(`切换本对话预设：${active.id} → ${preset}`);
+  else if(action==='save')lines.push(`应用到本对话并激活：${active.id} → ${preset}`);
+  else if(action==='save_draft'){lines.push(`保存为本对话草稿“${preset}”；当前已应用配置“${active.id}”保持不变。`)}
+  else {return}
+ for(const role of configuredRoles(bindings)){const before=beforeBindings?.[role],after=bindings[role];if(!before||bindingValue(before)!==bindingValue(after))lines.push(`${roleLabels[role]}：${before?bindingValue(before):'目录中无此配置'} → ${bindingValue(after)}`)}
+ if(action==='select'&&preset===active.id&&lines.length===1)lines.push('配置不变');
+  editorReview.replaceChildren(el('strong',action==='save_draft'?'请确认保存草稿（不会应用）：':'请核对将应用的变更：'));for(const line of lines)editorReview.append(el('div',line));editorReview.hidden=false;editorConfirm.hidden=false;editorCancel.hidden=false;editorConfirm.disabled=false;editorCancel.disabled=false;editorConfirm.textContent=action==='save_draft'?'确认保存草稿':'确认应用';editorConfirm.focus();
+ editorPlan={action,preset,revision:editorReceipt.revision,...(action==='select'?{}:{bindings:{...bindings}}),...(action==='save_template'?{catalogRevision:editorReceipt.catalog.revision}:{}),epoch:editorEpoch}
+}
+function snapshotBinding(raw){return validBinding(raw)?{...raw}:null}
+function renderEditor(value){
+ const data=validateEditor(value);if(!data)return false;revokeEditor();
+  editorReceipt=data;editor.hidden=!editing;
+  const active=data.initialTeam||data.presets.find(p=>p.id===data.active);activeBindings=active.bindings;renderRoster();
+  if(!draftDirty){draftTouched.clear();if(data.draft){draftBindings={...data.draft.bindings};draftName.value=data.draft.preset;draftTouched=new Set(configuredRoles(data.draft.bindings));conversationDraftLoaded=true}else{draftName.value=active.id;draftBindings={...active.bindings};conversationDraftLoaded=false}}
+  renderDraft();editorControls.replaceChildren();editorControls.hidden=true;
+   currentConfigName.textContent=displayPresetName(active.id);editorFields=[...draftControls.children].flatMap(r=>[...(r.children||[])]);
+  draftSave.disabled=false;
+ return true
+}
+function unboundConversationEditor(){
+ return editing&&templateScreen==='conversation'&&neutralWelcome&&!knownScopedView&&!snapshot&&conversationRevision===null&&!editorReceipt&&!beginRequest
+}
+function loadUnboundConversation(){
+ if(!unboundConversationEditor()||conversationBindings||pendingRequest?.action==='status')return;
+ const source=pendingTeam?.expiresAt>Date.now()?pendingTeam.bindings:defaultPreset?.bindings;
+ if(!source){templateStatusText('正在读取初始角色配置。');return}
+ conversationBindings=definitionCopy(source);renderConversationRoles();
+ templateStatusText('空面板尚未绑定对话。保存的配置将供下一个新对话使用。')
+}
+function renderConversationRoles(){
+ conversationRoles.replaceChildren();
+ for(const [role,label] of Object.entries(roleLabels)){
+  const binding=conversationBindings[role]||{provider:'disabled'};
+  const row=el('button','');row.type='button';row.className='agent-row';row.setAttribute('aria-label','调整本对话 '+label);
+  row.append(el('span',label),el('small',bindingValue(binding)));
+  row.addEventListener('click',()=>{workingRole=role;roleDraftBinding={...binding};renderTemplateRole()});
+  conversationRoles.append(row)
+ }
+ const unbound=unboundConversationEditor();
+ conversationSave.textContent=unbound?'暂存给下一个新对话':'保存到本对话';
+ conversationSave.disabled=unbound?pendingRequest?.action==='stage':!editorReceipt||sameBindings(conversationBindings,activeBindings)
+}
+function receiveConversationConfig(){
+ const changed=conversationRevision!==null&&conversationRevision!==editorReceipt.revision;
+ if(!conversationBindings||changed){
+  conversationBindings={...activeBindings};conversationRevision=editorReceipt.revision;
+  conversationRoleEditor.hidden=true;
+ }
+ conversationView.inert=false;renderConversationRoles();
+ if(confirmConversationSave&&!changed){
+  confirmConversationSave=false;
+  applyAction(PANEL_PRESET_NAME,conversationBindings);
+  conversationView.inert=!!editorRequest;return
+ }
+ confirmConversationSave=false;
+ templateStatusText(changed?'本对话配置已在别处修改。已载入最新配置，请重新核对。':'')
+}
+conversationOpen.addEventListener('click',()=>{
+ if(editorReceipt)knownScopedView=true;
+ editing=true;editor.hidden=false;setTemplateScreen('conversation');conversationBindings=null;conversationRevision=null;
+ conversationRoles.replaceChildren();conversationRoleEditor.hidden=true;conversationSave.disabled=true;conversationView.inert=false;
+ templateStatusText('正在读取本对话的角色配置…');editorReceipt=null;beginPresetEdit();readAccountAndModels()
+});
+conversationSave.addEventListener('click',()=>{
+ if(!conversationBindings||conversationSave.disabled||!fixerReady(conversationBindings))return;
+ if(unboundConversationEditor()){
+  const missing=Object.keys(conversationBindings).filter(role=>conversationBindings[role].provider==='codex'&&!conversationBindings[role].model);
+  if(missing.length){templateStatusText('请为 '+missing.map(role=>roleLabels[role]).join('、')+' 选择具体 GPT 模型。');return}
+  const config={preset:PANEL_PRESET_NAME,bindings:definitionCopy(conversationBindings)};
+  pendingCall('stage',{...config,confirm:true},config);conversationSave.disabled=true;templateStatusText('正在暂存配置…');return
+ }
+ confirmConversationSave=true;conversationView.inert=true;editorReceipt=null;
+ templateStatusText('正在确认本对话配置…');beginPresetEdit()
+});
+document.querySelector('#conversation-back').addEventListener('click',()=>editCancelButton.click());
+ draftSave.addEventListener('click',()=>applyDraftNow());
+ document.querySelector('#template-manager-back').addEventListener('click',()=>editCancelButton.click());
+ document.querySelector('#template-create-open').addEventListener('click',()=>{templateNameInput.value='';templateStatusText('');setTemplateScreen('name');templateNameInput.focus()});
+ document.querySelector('#template-name-cancel').addEventListener('click',()=>{templateNameInput.value='';setTemplateScreen('list')});
+ document.querySelector('#template-name-continue').addEventListener('click',()=>{const name=templateNameInput.value.trim();if(!validPresetName(name)||reservedNewName(name)){templateStatusText('请输入有效的自定义模板名称。');return}if(catalogTemplate(name)){templateStatusText('模板名称已存在；请从列表选择后编辑。');return}templateStatusText('');openTemplateWork(name,true)});
+ document.querySelector('#template-action-back').addEventListener('click',()=>{setTemplateScreen('list');renderTemplateCatalog()});
+ document.querySelector('#template-action-apply').addEventListener('click',()=>{const t=catalogTemplate(selectedTemplateId);if(t)applyTemplateToConversation(t)});
+ document.querySelector('#template-action-default').addEventListener('click',()=>planTemplateMutation(templateCatalog?.defaultTemplate===selectedTemplateId?'clear_default':'set_default'));
+ document.querySelector('#template-action-edit').addEventListener('click',()=>openTemplateWork(selectedTemplateId));
+ document.querySelector('#template-action-delete').addEventListener('click',()=>{document.querySelector('#template-delete-confirm').hidden=false;document.querySelector('#template-delete-actions').hidden=false});
+ document.querySelector('#template-delete-cancel').addEventListener('click',()=>{document.querySelector('#template-delete-confirm').hidden=true;document.querySelector('#template-delete-actions').hidden=true});
+ document.querySelector('#template-delete-confirm-button').addEventListener('click',()=>planTemplateMutation('delete'));
+ document.querySelector('#template-base').addEventListener('change',()=>{const value=templateBase.value||null;if(value===workingTemplateName){templateWorkStatus.textContent='模板不能继承自身。';renderTemplateWork();return}workingDefinition.base=value;workingDirty=true;templateWorkStatus.textContent='基模板已更新到工作副本；保存后才会生效。';renderTemplateWork()});
+ document.querySelector('#template-agent-add').addEventListener('click',()=>openAgentPicker('add'));
+ document.querySelector('#template-agent-remove').addEventListener('click',()=>openAgentPicker('remove'));
+ document.querySelector('#template-work-save').addEventListener('click',()=>planTemplateMutation(workingIsNew?'create':'update'));
+ document.querySelector('#template-work-save-apply').addEventListener('click',()=>planTemplateMutation(workingIsNew?'create':'update',true));
+ document.querySelector('#template-work-cancel').addEventListener('click',()=>{workingDefinitionConflict=false;workingDirty=false;workingDefinition=null;templateRoleEditor.hidden=true;templateAgentPicker.hidden=true;if(workingIsNew){setTemplateScreen('name');templateNameInput.focus()}else if(catalogTemplate(selectedTemplateId)){openTemplateActions(selectedTemplateId)}else setTemplateScreen('list')});
+ templateReload.addEventListener('click',reloadWorkingTemplate);
+ editCancelButton.addEventListener('click',()=>{applyIntent=null;clearControlPageRequest();clearLoginStartRequest();cancelAccount('stale');accountStatus.textContent=accountText('stale');pluginAccount=null;modelCatalogRequest=null;modelCatalog=null;pendingModelCatalog=null;renderAccountActions();cancelBegin();clearTemplateManager();cleanEditor();editorMessage.hidden=true;currentConfigName.textContent=effectiveConfigName()});
+ configSummary.addEventListener('click',()=>{editing=true;editor.hidden=false;setTemplateScreen('list');renderTemplateCatalog();templateStatusText('');beginRetryUsed=false;readAccountAndModels();startCatalogPolling();beginPresetEdit()});
+function editorFailure(){
+   const action=editorPlan?.action;
+    templateStatusText('应用结果未确认。请核对当前配置后再次点击应用。');
+    revokeEditor();editing=true;editor.hidden=false;
+   if(templateScreen==='conversation'){conversationView.inert=false;confirmConversationSave=false;conversationSave.disabled=true;
+    showBeginRetry('保存未确认。重新读取本对话配置后可再试。');return}
+   if(action==='delete_template')showBeginRetry('删除尚未确认，当前目录仍按最近一次可信列表显示。共享模板与本地草稿均未被此面板移除；请重试以刷新授权和目录。已复制或应用到对话中的副本不会因删除而变化。');
+   else {editorMessage.hidden=false;editorMessage.textContent='操作未能确认；本地草稿仍保留。请重新获取本对话编辑权限后再试。'}
+  if(lease)schedulePoll(pollGeneration,5000)
+ }
+function sendEditorAction(){
+ if(!editorReceipt||!editorPlan||editorRequest!==null||editorPlan.epoch!==editorEpoch)return;
+  const generation=editorEpoch,id=++requestId,plan=editorPlan,args=plan.action==='save_draft'?{token:editorReceipt.token,action:'save_draft',preset:plan.preset,revision:plan.revision,bindings:plan.bindings}:plan.action==='save_template'?{token:editorReceipt.token,action:'save_template',preset:plan.preset,bindings:plan.bindings,catalogRevision:plan.catalogRevision}:plan.action==='delete_template'?{token:editorReceipt.token,action:'delete_template',preset:plan.preset,catalogRevision:plan.catalogRevision,confirm:true}:{token:editorReceipt.token,action:plan.action,preset:plan.preset,revision:plan.revision,...(plan.action==='save'?{bindings:plan.bindings}:{})};
+ pausePoll();editorRequest={id,generation};editorConfirm.disabled=true;editorCancel.disabled=true;for(const field of editorFields)field.disabled=true;editorTimeout=setTimeout(()=>{if(editorRequest?.id===id&&editorRequest.generation===generation)editorFailure()},10000);
+ syncTemplateActions();
+ parent.postMessage({jsonrpc:'2.0',id,method:'tools/call',params:{name:'team_preset_apply',arguments:args}},'*')
+}
+ let modelCatalogRequest=null;
+ editorConfirm.textContent='确认并继续';editorConfirm.addEventListener('click',sendEditorAction);editorCancel.addEventListener('click',()=>{editorPlan=null;editorReview.replaceChildren();editorReview.hidden=true;editorConfirm.hidden=true;editorCancel.hidden=true;editorConfirm.disabled=false;editorCancel.disabled=false});
+ let activeBindings=null;
+ function renderRoster(){
+  const staged=neutralWelcome&&!knownScopedView&&pendingTeam?.expiresAt>Date.now()?pendingTeam.bindings:null;
+  const bindings=activeBindings||(neutralWelcome&&!knownScopedView&&(staged||defaultPreset?.bindings));
+  roster.replaceChildren();
+  for(const [id,label] of Object.entries({orchestrator:'Orchestrator',...roleLabels})){
+   const binding=bindings?.[id];
+   if(!binding&&id!=='orchestrator'&&!requiredRoles.includes(id))continue;
+   const card=el('div','','roster-card');
+   if(binding?.provider==='disabled')continue;
+   const effective=binding?.provider==='codex'&&binding.model===null&&modelCatalog?.defaultModel
+     ? {...binding,model:modelCatalog.defaultModel} : binding;
+   card.append(el('strong',label),el('span',id==='orchestrator'?'原生agy':effective?bindingValue(effective):'等待配置'));
+   roster.append(card)
+  }
+ }
+ function clear(message,showRoster=false){renderedView=null;renderRoster();root.replaceChildren();root.hidden=true;roster.hidden=!showRoster;notice.hidden=false;notice.textContent=message;selected=null;snapshot=null;expandedRoles.clear();scope.textContent='';document.querySelector('.status').textContent=''}
+function status(value){return ({running:'同步时进行中',completed:'已完成',failed:'失败',cancelled:'已取消'})[value]||'任务记录'}
+let snapshot=null,selected=null,renderedView=null;
+const expandedRoles=new Set();
+function roleInfo(role){if(role.source==='disabled')return '不可用 · 既有任务';if(role.source==='host')return '原生agy';if(role.source==='antigravity')return `原生 Gemini${role.tier?` · ${role.tier}`:''}${role.model?` · ${role.model}`:''}`;if(role.source==='codex')return `Codex · ${role.model||modelCatalog?.defaultModel||'适配器默认'}`;return `${role.model?`模型 · ${role.model} · `:''}来源未注明`}
+// 重绘的指示器沿用文档时间线；收到新快照时不会重新从零度起转。
+function syncSpin(){for(const animation of root.getAnimations?.({subtree:true})||[])if(animation.animationName==='team-spin')animation.startTime=0}
+function renderList(){
+  // 快照采集时间和回复正文不出现在列表中。变化仅涉及这些字段时保留焦点和动画节点。
+  const view=JSON.stringify(['list',!!lease,[...expandedRoles],snapshot.roles.map(r=>[r.id,r.label,r.source,roleInfo(r)]),
+    snapshot.tasks.map(t=>[t.id,t.role,t.title,t.status,t.model,t.requestedModel])]);
+  if(renderedView===view)return;
+  renderedView=view;
+  root.replaceChildren();root.hidden=false;roster.hidden=true;notice.hidden=true;
+ for(const role of snapshot.roles){const tasks=snapshot.tasks.filter(t=>t.role===role.id);if(role.source==='disabled'&&!tasks.length)continue;const section=document.createElement('section');section.className='role';section.setAttribute('data-role',role.id);const open=expandedRoles.has(role.id);const toggle=el('button','');toggle.type='button';toggle.className='role-toggle';toggle.setAttribute('aria-expanded',String(open));const title=el('span','');title.append(el('span',`${open?'▾':'▸'} ${role.label||role.id}`,'role-name'),el('span',roleInfo(role),'role-meta'));const running=[...new Set(tasks.filter(t=>t.status==='running').map(t=>t.model||(t.requestedModel&&t.requestedModel+'（已请求）')).filter(Boolean))];
+  if(tasks.some(t=>t.status==='running'))title.append(el('span',(lease?'执行中':'同步时进行中')+(running.length?' · '+running.join('、'):''),lease?'role-meta activity-running':'role-meta'));
+  toggle.append(title,el('span',tasks.length?`${tasks.length} 项任务`:role.source==='host'||role.source==='antigravity'?'原生角色':'暂无任务','role-count'));toggle.addEventListener('click',()=>{if(expandedRoles.has(role.id))expandedRoles.delete(role.id);else expandedRoles.add(role.id);renderList()});section.append(toggle);
+  if(open){const list=document.createElement('div');list.className='role-tasks';if(tasks.length)for(const task of tasks){const b=el('button','');b.type='button';b.className='task';b.setAttribute('data-job',task.id);b.append(el('span',task.title||'无标题','title'),el('span',status(task.status)+(task.model?' · '+task.model:''),task.status==='running'&&lease?'task-status activity-running':'task-status'));b.addEventListener('click',()=>{selected=snapshot.tasks.find(t=>t.id===task.id);renderDetail()});list.append(b)}else list.append(el('p',role.source==='host'||role.source==='antigravity'?'原生角色；此快照没有保留的任务。运行状态见宿主对话。':'此快照没有保留的任务。','empty'));section.append(list)}
+  root.append(section)}
+ if(!root.children.length)clear('此快照中没有可显示的任务。');else syncSpin();
+}
+function renderDetail(){
+ if(!snapshot||!selected)return;
+ const view=JSON.stringify(['detail',!!lease,selected,snapshot.roles.find(r=>r.id===selected.role)?.label]);
+ if(renderedView===view)return;
+ renderedView=view;
+ root.replaceChildren();root.hidden=false;notice.hidden=true;
+ const head=document.createElement('div');head.className='detail-head';const back=el('button','← 返回任务列表','back');back.type='button';back.addEventListener('click',()=>{selected=null;renderList()});head.append(back,el('h2',selected.title||'无标题','detail-title'));root.append(head);
+ const role=snapshot.roles.find(r=>r.id===selected.role);root.append(el('div',`${role?.label||selected.role} · ${status(selected.status)}${selected.truncated?' · 内容有截断':''}`,selected.status==='running'&&lease?'detail-meta activity-running':'detail-meta'));
+ const speaker=role?.label||selected.role;
+ function message(label,body){const row=el('section','','turn');row.append(el('div',label,'label'),el('p',body,'text'));root.append(row)}
+ for(const turn of selected.turns){
+  message('主管',turn.goal);
+  for(let i=0;i<=turn.answers.length;i++){
+   for(const update of turn.updates||[])if(update.after===i)message('主管',update.text);
+   if(i===turn.answers.length)break;
+   if(turn.answers[i])message(speaker,turn.answers[i]);
+  }
+  if(turn.status==='failed'||turn.status==='cancelled')root.append(el('p',status(turn.status),'empty'));
+  if(turn.status==='running'&&!turn.answers.length)root.append(el('p','生成中 · 暂无输出','empty'));
+ }
+ if(!selected.turns.length)root.append(el('p','此任务没有保留的消息。','empty'));syncSpin();
+}
+function parse(raw){
+ if(!raw||typeof raw!=='object'||raw.version!==1||!Array.isArray(raw.roles)||!Array.isArray(raw.tasks)||raw.roles.length>16||raw.tasks.length>16)return null;
+ try{if(new TextEncoder().encode(JSON.stringify(raw)).length>196608)return null}catch{return null}
+  const roles=[];for(const r of raw.roles){if(!r||text(r.id,128)===null||!text(r.id,128))return null;const label=text(r.label,256),model=r.model===null?null:text(r.model,256),source=['host','antigravity','codex','disabled'].includes(r.source)?r.source:null,tier=['pro','flash','inherit'].includes(r.tier)?r.tier:null,binding=Object.hasOwn(r,'binding')?snapshotBinding(r.binding):undefined;if(label===null||model===null&&r.model!==null||Object.hasOwn(r,'binding')&&!binding)return null;roles.push({id:text(r.id,128),label:label||text(r.id,128),model,source,tier,...(binding?{binding}:{})})}
+ const roleIds=new Set(roles.map(r=>r.id)),tasks=[];
+ for(const t of raw.tasks){if(!t||text(t.id,128)===null||!text(t.id,128)||!roleIds.has(t.role)||!Array.isArray(t.turns)||t.turns.length>32)return null;
+   const turns=[];for(const turn of t.turns){if(!turn||typeof turn.goal!=='string'||!Array.isArray(turn.answers)||turn.answers.length>64||turn.status!==undefined&&!['running','completed','failed','cancelled'].includes(turn.status))return null;const goal=text(turn.goal,8192),answers=[];if(goal===null)return null;for(const a of turn.answers){const answer=text(a,8192);if(answer===null)return null;answers.push(answer)}
+    const updates=turn.updates||[],phases=turn.phases;
+    if(!Array.isArray(updates)||updates.length>64||updates.some((u,i)=>!u||!Number.isSafeInteger(u.after)||u.after<(i?updates[i-1].after:0)||u.after>answers.length||text(u.text,8192)===null)||phases!==undefined&&(!Array.isArray(phases)||phases.length!==answers.length||phases.some(p=>![null,'commentary','final_answer'].includes(p))))return null;
+    // 旧侧栏快照只剩当时合并的文字。保留各条主管消息的顺序，旧格式没有记录它们之间的进度位置。
+    const parts=!Object.hasOwn(turn,'updates')?goal.split('\nSupervisor update:\n'):[goal];
+    const initial=parts.shift();
+    if(parts.length>64)return null;
+    turns.push({goal:initial,answers,updates:parts.length?parts.map(text=>({after:0,text})):updates,phases,...(turn.status===undefined?{}:{status:turn.status})})}
+  const task={id:text(t.id,128),role:t.role,title:text(t.title,512),status:text(t.status,64),...(typeof t.model==='string'?{model:text(t.model,256)}:{}),...(typeof t.requestedModel==='string'?{requestedModel:text(t.requestedModel,256)}:{}),turns,truncated:t.truncated===true};
+  if(task.title===null||task.status===null||new TextEncoder().encode(JSON.stringify(task)).length>32768)return null;
+  tasks.push(task)
+ }
+ const captured=text(raw.capturedAt,64),preset=text(raw.preset,256);if(captured===null||preset===null)return null;if(captured&&(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(captured)||Number.isNaN(Date.parse(captured))))return null;
+ if(!roleIds.has('orchestrator'))roles.unshift({id:'orchestrator',label:'Orchestrator',model:null,source:'host',tier:null});
+ return {roles,tasks,captured,preset,truncated:raw.truncated===true}
+}
+function accept(raw){clear('');const data=parse(raw);if(!data){clear('无法显示团队状态；请重新同步。');return}snapshot=data;for(const task of data.tasks)expandedRoles.add(task.role);currentConfigName.textContent=displayPresetName(data.preset||defaultPreset?.id);resetDraft(data.roles);scope.textContent='';document.querySelector('.status').textContent='';root.hidden=false;renderList()}
+function stopPoll(){pollGeneration++;lease=null;savedSelection=null;savedExpansion=null;if(pollTimer!==null){clearTimeout(pollTimer);pollTimer=null}if(pollTimeout!==null){clearTimeout(pollTimeout);pollTimeout=null}pollInflight=null}
+function pausePoll(){pollGeneration++;if(pollTimer!==null){clearTimeout(pollTimer);pollTimer=null}if(pollTimeout!==null){clearTimeout(pollTimeout);pollTimeout=null}pollInflight=null}
+function schedulePoll(generation,delay){if(generation!==pollGeneration||!lease||document.visibilityState==='hidden')return;pollTimer=setTimeout(()=>{pollTimer=null;requestPoll(generation)},delay)}
+function requestPoll(generation){if(generation!==pollGeneration||!lease||document.visibilityState==='hidden'||pollInflight)return;const id=++requestId;pollInflight=id;pollTimeout=setTimeout(()=>{if(generation===pollGeneration&&pollInflight===id)pollFailed(generation)},10000);parent.postMessage({jsonrpc:'2.0',id,method:'tools/call',params:{name:'team_activity_read',arguments:{lease}}},'*')}
+function ownResult(raw,newLease){
+ const same=lease&&lease===newLease,oldSelected=same?(selected?.id||savedSelection):null,oldExpanded=same?(savedExpansion||new Set(expandedRoles)):null;
+ if(!same)stopPoll();
+ if(pollTimer!==null){clearTimeout(pollTimer);pollTimer=null}if(pollTimeout!==null){clearTimeout(pollTimeout);pollTimeout=null}pollInflight=null;pollGeneration++;savedSelection=null;savedExpansion=null;
+ const generation=pollGeneration;lease=newLease;
+  const data=parse(raw);if(!data){stopPoll();clear('无法显示：团队状态无效或超出范围。');return}if(editorReceipt)data.preset=editorReceipt.active;
+  snapshot=data;currentConfigName.textContent=displayPresetName(data.preset||currentConfigName.textContent);expandedRoles.clear();if(oldExpanded)for(const id of oldExpanded)expandedRoles.add(id);else for(const role of data.roles)if(data.tasks.some(t=>t.role===role.id))expandedRoles.add(role.id);
+ selected=oldSelected?data.tasks.find(t=>t.id===oldSelected)||null:null;
+  scope.textContent='';document.querySelector('.status').textContent='';notice.hidden=true;root.hidden=false;roster.hidden=true;
+ if(selected)renderDetail();else renderList();
+
+ if(document.visibilityState!=='hidden')schedulePoll(generation,data.tasks.some(t=>t.status==='running'||t.turns.some(turn=>turn.status==='running'))?1250:2500);
+}
+let restoreId=null;
+function restorePane(){
+ if(document.visibilityState==='hidden')return;
+ restoreId=++requestId;
+ parent.postMessage({jsonrpc:'2.0',id:restoreId,method:'tools/call',params:{name:'team_activity_read',arguments:{restore:true}}},'*');
+}
+function pollFailed(generation){if(generation!==pollGeneration)return;stopPoll();cleanEditor();clear('自动同步已停止；正在恢复本对话的团队状态。');restorePane()}
+ let requestId=0,initialized=false,pending=true;
+ editorControls.hidden=true;renderTemplateCatalog();renderDraft();
+ const initId=++requestId;parent.postMessage({jsonrpc:'2.0',id:initId,method:'ui/initialize',params:{protocolVersion:'2026-01-26',appInfo:{name:'Team History',version:'1.0.0'},appCapabilities:{}}},'*');
+window.addEventListener('message',event=>{if(event.source!==parent||!event.data||event.data.jsonrpc!=='2.0')return;const m=event.data;
+    if(pending&&m.id===initId){pending=false;if(m.error||!m.result||typeof m.result!=='object')return;if(m.result.hostContext?.theme)document.documentElement.dataset.theme=m.result.hostContext.theme;initialized=true;parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');refreshPendingStatus();return}
+    if(!initialized)return;
+    if(restoreId!==null && m.id===restoreId){
+      restoreId=null;
+      if(document.visibilityState==='hidden')return;
+      const meta=m.result?._meta,history=meta?.['gg/teamHistory'];
+      if(!m.error&&history&&parse(history)){
+        const token=meta['gg/activityLease'];
+        if(typeof token==='string' && token)ownResult(history,token);
+        else{stopPoll();accept(history);notice.hidden=false;notice.textContent='上次同步的团队状态；等待新的实时同步。'}
+      }else if(!snapshot){stopPoll();clear('暂未取得当前对话的团队记录。');const retry=el('button','重新同步','back');retry.type='button';retry.addEventListener('click',restorePane);notice.append(retry)}
+      return;
+    }
+      if(pendingRequest&&m.id===pendingRequest.id){const request=pendingRequest,action=request.action;pendingRequest=null;if(pendingTimer!==null){clearTimeout(pendingTimer);pendingTimer=null}const meta=m.result?._meta||{},has=Object.hasOwn(meta,'gg/pendingTeam'),current=has?pendingEnvelope(meta['gg/pendingTeam']):undefined;if(m.error||m.result?.isError||current===undefined){pendingStatus.textContent='待用配置未能确认。请重试。';if(action==='stage')draftStatus.textContent='未能设置新对话配置；当前状态未更改，请重试。'}else{renderPending(current);if(action==='stage'&&current&&current.preset===request.expected?.preset&&sameBindings(current.bindings,request.expected?.bindings)){pendingStatus.textContent=`已暂存“${current.preset}”，将在 ${new Date(current.expiresAt).toLocaleString()} 到期。`;if(editing&&request.templateEpoch===templateEpoch)finishConfigApply(`已为下一个新对话准备配置“${current.preset}”。`)}else if(action==='cancel'&&current===null)pendingStatus.textContent='待用配置已取消。';else if(action==='stage'||action==='cancel'){pendingStatus.textContent='待用配置操作结果未确认。';if(action==='stage')draftStatus.textContent='未能确认新对话配置；请重新检查后再试。'}}loadUnboundConversation();if(action==='stage'&&editing){if(unboundConversationEditor()&&conversationBindings)renderConversationRoles();templateStatusText(draftStatus.textContent)}pendingStage.disabled=false;pendingCancel.disabled=!pendingTeam;return}
+       if(catalogReadRequest&&m.id===catalogReadRequest.id){const req=catalogReadRequest;catalogReadRequest=null;if(catalogReadTimeout!==null){clearTimeout(catalogReadTimeout);catalogReadTimeout=null}if(req.generation===catalogReadGeneration&&editing&&document.visibilityState!=='hidden'&&req.sequence===catalogMutationSequence){const meta=m.result?._meta||{};if(m.error||m.result?.isError||Object.hasOwn(meta,'gg/templateCatalogError')||!Object.hasOwn(meta,'gg/templateCatalog'))templateCatalogFailure(meta['gg/templateCatalogError']?'模板 JSON 无效或无法读取。':'模板文件读取失败。');else templateCatalogResult(meta['gg/templateCatalog'],{sequence:req.sequence})}scheduleCatalogRead();return}
+      if(beginTemplateManagerResult(m))return;
+     if(templateMutationResponse(m))return;
+    if(controlPageRequest&&m.id===controlPageRequest.id){const kind=controlPageRequest.kind,failed=!!m.error||!m.result||typeof m.result!=='object'||m.result.isError===true;clearControlPageRequest(failed?'宿主拒绝打开页面。请确认宿主支持 ui/open-link 后重试；没有执行账号更改。':kind==='login'?'宿主已接受请求。请完成官方登录授权后返回此面板并重新检查；此处尚未确认登录成功。':'宿主已接受请求。账号操作仍需在本机控制页核对并确认；返回后重新检查状态。');return}
+    if(loginStartRequest&&m.id===loginStartRequest.id){const request=loginStartRequest;const meta=m.result?._meta||{};if(m.error||m.result?.isError){clearLoginStartRequest('登录请求取消或失败。可再次点击“连接 ChatGPT”重试；账号状态未改变。');return}const url=meta['gg/pluginLogin']?.authorizationUrl;openAuthorizationUrl(url,request.button);return}
+    if(accountRequest&&m.id===accountRequest.id){const request=accountRequest;accountRequest=null;if(accountTimeout!==null){clearTimeout(accountTimeout);accountTimeout=null}if(request.generation!==accountGeneration)return;const meta=m.result?._meta||{};pluginAccount=m.error||m.result?.isError?null:parsePluginAccount(meta);accountState=m.error||m.result?.isError?'error':!Object.hasOwn(meta,'gg/pluginAccount')?'legacy':pluginAccount?.status==='connected'?'connected':pluginAccount?.status==='disconnected'?'disconnected':'unknown';accountStatus.textContent=accountText(accountState);if(accountState!=='connected'||!pluginAccount?.planAuthorized){modelCatalog=null;pendingModelCatalog=null;modelCatalogError=false}else if(pendingModelCatalog){modelCatalog=pendingModelCatalog;pendingModelCatalog=null}renderAccountActions();renderDraft();renderRoster();if(editing&&(templateScreen==='work'&&!templateRoleEditor.hidden||templateScreen==='conversation'&&!conversationRoleEditor.hidden))renderTemplateRole();return}
+      if(modelCatalogRequest!==null&&m.id===modelCatalogRequest){modelCatalogRequest=null;const meta=m.result?._meta||{},candidate=m.error||m.result?.isError?null:validateModels(meta['gg/modelCatalog']);installationBindings=validateBindings(meta['gg/installationBindings']);defaultPreset=validateDefault(meta['gg/defaultPreset']);if(templateCatalog)syncGlobalDefault(templateCatalog);loadUnboundConversation();renderRoster();modelCatalogError=!candidate;if(accountState==='connected'&&pluginAccount?.planAuthorized){modelCatalog=candidate;pendingModelCatalog=null}else if(accountState==='loading'){pendingModelCatalog=candidate;modelCatalog=null}else{modelCatalog=null;pendingModelCatalog=null}if(!editorReceipt&&defaultPreset&&!draftDirty){draftBindings={...defaultPreset.bindings};if(neutralWelcome&&!knownScopedView){draftName.value=defaultPreset.id;currentConfigName.textContent=displayPresetName(defaultPreset.id)}renderDraft();if(templateScreen==='list')renderTemplateCatalog()}else renderDraft();if(editing&&(templateScreen==='work'&&!templateRoleEditor.hidden||templateScreen==='conversation'&&!conversationRoleEditor.hidden))renderTemplateRole();return}
+    if(m.method==='ui/notifications/host-context-changed'){const p=m.params||{},theme=p.theme||p.hostContext?.theme,themeOnly=Object.keys(p).every(k=>['theme','hostContext'].includes(k))&&(!p.hostContext||Object.keys(p.hostContext).every(k=>k==='theme'));if(themeOnly&&theme){document.documentElement.dataset.theme=theme;return}activeBindings=null;neutralWelcome=false;knownScopedView=false;welcomeHandled=false;clearControlPageRequest();clearLoginStartRequest();cancelBegin();cancelAccount('unknown');accountStatus.textContent=accountText('unknown');pluginAccount=null;renderAccountActions();stopPoll();modelCatalogRequest=null;modelCatalog=null;pendingModelCatalog=null;defaultPreset=null;cleanEditor();clearTemplateManager();clear('宿主上下文已变化；正在重新确认团队状态。');restorePane();return}
+    if(editorRequest&&m.id===editorRequest.id){const req=editorRequest,applied=editorPlan;editorRequest=null;if(editorTimeout!==null){clearTimeout(editorTimeout);editorTimeout=null}if(req.generation!==editorEpoch)return;const meta=m.result?._meta||{},fresh=editorFromMeta(meta),updatedCatalog=Object.hasOwn(meta,'gg/templateCatalog')?validateCatalog(meta['gg/templateCatalog']):null,deleteConfirmed=applied?.action!=='delete_template'||!!updatedCatalog&&!updatedCatalog.templates.some(t=>t.id===applied.preset);if(m.error||m.result?.isError||!deleteConfirmed||!renderEditor(fresh)){editorFailure();return}currentConfigName.textContent=displayPresetName(fresh.active);reflectAppliedPreset(fresh.active);finishConfigApply('已应用到当前对话。');if(lease)schedulePoll(pollGeneration,5000);return}
+    if(beginRequest&&m.id===beginRequest.id){const req=beginRequest;beginRequest=null;if(beginTimeout!==null){clearTimeout(beginTimeout);beginTimeout=null}if(req.generation!==beginEpoch)return;const receipt=editorFromMeta(m.result?._meta);if(m.error||m.result?.isError||!renderEditor(receipt)){beginFailure();return}editorMessage.hidden=true;if(editing&&templateScreen==='conversation'){receiveConversationConfig();return}if(applyIntent){
+ const intent=applyIntent;applyIntent=null;
+ if(intent.templateId){
+   const existing=editorReceipt.presets.find(p=>p.id===intent.templateId&&sameBindings(p.bindings,intent.bindings));
+   applyAction(existing?existing.id:PANEL_PRESET_NAME,intent.bindings,existing?'select':'save')
+ }else applyAction(intent.name,intent.bindings,intent.action)
+ }return}
+  if(pollInflight!==null&&m.id===pollInflight){const generation=pollGeneration;pollInflight=null;if(pollTimeout!==null){clearTimeout(pollTimeout);pollTimeout=null}if(m.error||!m.result||typeof m.result!=='object'){pollFailed(generation);return}const meta=m.result._meta;if(!meta||!Object.hasOwn(meta,'gg/teamHistory')){pollFailed(generation);return}ownResult(meta['gg/teamHistory'],lease);return}
+      if(m.method==='ui/notifications/tool-input'){restoreId=null;activeBindings=null;neutralWelcome=false;knownScopedView=false;welcomeHandled=false;clearControlPageRequest();clearLoginStartRequest();cancelBegin();cancelAccount('unknown');accountStatus.textContent=accountText('unknown');pluginAccount=null;renderAccountActions();stopPoll();modelCatalogRequest=null;modelCatalog=null;pendingModelCatalog=null;defaultPreset=null;modelCatalogError=false;cleanEditor();clearTemplateManager();clearPendingReview();renderPending(null);refreshPendingStatus();clear('正在等待宿主同步团队状态。');return}
+  if(m.method!=='ui/notifications/tool-result')return;restoreId=null;
+      const params=m.params||{},meta=params._meta||params.result?._meta,hasHistory=!!meta&&Object.hasOwn(meta,'gg/teamHistory'),validHistory=hasHistory&&params.isError!==true&&!!parse(meta['gg/teamHistory']),newLease=meta&&typeof meta['gg/activityLease']==='string'&&meta['gg/activityLease']?meta['gg/activityLease']:null,editorBindingStatus=meta?.['gg/editorBinding']?.status,keepOpenDraft=editing&&validHistory&&['enrolled','unavailable'].includes(editorBindingStatus),view=params.structuredContent||params.result?.structuredContent,neutralWelcomeDTO=!!view&&view.view==='welcome'&&!hasHistory&&params.isError!==true&&params.error==null&&params.result?.isError!==true&&!m.error;
+      if(neutralWelcomeDTO){neutralWelcome=true;const incoming=validateCatalog(meta?.['gg/templateCatalog']);if(incoming)templateCatalogResult(incoming);knownScopedView=['enrolled','unavailable'].includes(editorBindingStatus);clear('',true);if(!welcomeHandled){welcomeHandled=true;readAccountAndModels();beginPresetEdit()}else if(!editing&&!editorReceipt)beginPresetEdit();return}
+     activeBindings=null;neutralWelcome=false;knownScopedView=hasHistory||['enrolled','unavailable'].includes(editorBindingStatus);renderDraft()
+    if(!keepOpenDraft){cancelBegin();const discardedDraft=draftDirty;cleanEditor();if(discardedDraft){editorMessage.hidden=false;editorMessage.textContent='团队状态已重新载入；未保存的本地草稿已清除。'}}
+   if(!hasHistory){stopPoll();clear('宿主尚未提供可显示的团队状态。')}
+    else if(newLease)ownResult(meta['gg/teamHistory'],newLease);else{stopPoll();accept(meta['gg/teamHistory'])}
+   if(keepOpenDraft&&meta?.['gg/editorBinding']?.status==='unavailable'){
+    if(beginRequest)cancelBegin();
+     if(applyIntent){applyIntent=null;templateStatusText('本对话暂不能应用配置。模板已保留，可再次点击应用。')}
+     draftStatus.textContent='本对话编辑权限暂不可用；草稿保留。'
+   }
+   if(keepOpenDraft&&editorBindingStatus==='enrolled'&&!beginRetryUsed&&!editorReceipt){
+    beginRetryUsed=true;if(beginRequest)cancelBegin();beginPresetEdit({historyRetry:true})
+   }
+  });
+ renderRoster();
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){clearControlPageRequest();clearLoginStartRequest();savedSelection=selected?.id||null;savedExpansion=new Set(expandedRoles);cancelBegin();cancelAccount('stale');pluginAccount=null;accountStatus.textContent=accountText('stale');renderAccountActions();modelCatalogRequest=null;modelCatalog=null;pendingModelCatalog=null;clearTemplateManager();cleanEditor();pollGeneration++;if(pollTimer!==null){clearTimeout(pollTimer);pollTimer=null}if(pollTimeout!==null){clearTimeout(pollTimeout);pollTimeout=null}pollInflight=null;if(lease||snapshot)clear('页面已隐藏；返回后重新同步团队状态。')}else restorePane()});
+ window.addEventListener('pageshow',event=>{if(event.persisted)restorePane()});
+ window.addEventListener('pagehide',()=>{restoreId=null;activeBindings=null;neutralWelcome=false;clearControlPageRequest();clearLoginStartRequest();cancelBegin();cancelAccount('stale');pluginAccount=null;renderAccountActions();modelCatalogRequest=null;modelCatalog=null;pendingModelCatalog=null;stopPoll();cleanEditor();templateCatalog=null;renderTemplateCatalog();clear('页面已离开；团队状态已清除。')});
+</script></body></html>

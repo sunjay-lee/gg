@@ -1,0 +1,7 @@
+{
+  "name": "antigravity-agent-team",
+  "version": "0.3.0-alpha.12",
+  "displayName": "gg · Agent Team",
+  "description": "按项目查看真实 Agent Team 任务状态与消息。",
+  "logo": "assets/logo.svg"
+}

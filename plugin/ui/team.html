@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Agent Team</title>
+<style>
+:root{font:13px/1.5 ui-monospace,"SFMono-Regular",Menlo,monospace;color:#ddd;background:#111;--muted:#888;--line:#292929;--accent:#d8d8d8}
+*{box-sizing:border-box}
+body{margin:0;min-width:0;width:100%;background:#111}
+main{width:100%;min-height:100vh;padding:14px 12px;background:#151515}
+header{padding:2px 0 15px;border-bottom:1px solid var(--line)}
+h1{font-size:14px;line-height:1.4;margin:0 0 12px;font-weight:650;letter-spacing:.02em}
+label,.section-title{display:block;font-size:10px;letter-spacing:.11em;text-transform:uppercase;color:var(--muted)}
+select{display:block;width:100%;min-width:0;margin-top:6px;padding:9px 10px;color:#eee;background:#202020;border:1px solid #393939;border-radius:4px;font:inherit}
+select:focus-visible,button:focus-visible{outline:2px solid #ddd;outline-offset:2px}
+.preset-editor{margin-top:12px;border-top:1px solid var(--line);padding-top:9px}.preset-editor summary{color:#aaa;cursor:pointer}.preset-editor form{display:grid;gap:8px;margin-top:10px}.preset-editor input,.preset-editor select{width:100%;min-width:0;padding:7px 8px;background:#202020;color:#eee;border:1px solid #393939;border-radius:3px;font:inherit}.preset-editor button{justify-self:start;padding:7px 10px;background:#ddd;color:#111;border:0;border-radius:3px;cursor:pointer}.binding-row{display:grid;gap:5px;padding:8px 0;border-top:1px solid #252525}.binding-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}.binding-controls[hidden]{display:none}.native-role{color:#888;font-size:11px}
+.preset-editor [hidden]{display:none!important}
+.section-title{margin:17px 0 8px}
+.roles{display:grid;grid-template-columns:minmax(0,1fr);gap:3px}
+.role{min-width:0;border-bottom:1px solid #242424}
+.role-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;min-height:30px;padding:3px 4px;border:0;background:transparent;color:#ddd;text-align:left;font:inherit;cursor:pointer}
+.role-toggle:hover{background:#202020}
+.role-main{display:flex;align-items:baseline;gap:8px;min-width:0;overflow:hidden;white-space:nowrap}.role-main>span:first-child{flex:none}.role-main .job-meta{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#676767;font-size:10px}
+.role-count{color:#777;white-space:nowrap;font-size:10px}
+.role-detail{margin:0 0 3px 11px;padding:0 0 2px 9px;border-left:1px solid #383838}
+.job-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;align-items:center;min-height:26px;border-left:1px solid #373737;padding-left:6px}.job{display:block;min-width:0;width:100%;padding:3px 4px;border:0;background:transparent;color:#aaa;text-align:left;font:inherit;cursor:pointer;overflow-wrap:anywhere}
+.job:hover,.job[aria-current=true]{color:#fff;background:#202020}
+.job-title{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+.job-meta{display:inline-block;margin-left:7px;color:#707070;font-size:10px;white-space:nowrap}
+.activity-mark{display:inline-block;flex:0 0 12px;width:12px;height:12px;margin:0 5px;border:1.5px solid #454545;border-top-color:#d2d2d2;border-radius:50%;vertical-align:-2px;animation:activity-spin .9s linear infinite}
+@keyframes activity-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.activity-mark{animation:none;border-color:#777}}
+.idle{padding:2px 0 8px 18px;color:#777;font-size:11px}
+.message{margin:0 0 16px;padding:9px 10px;border:1px solid var(--line);color:#aaa;overflow-wrap:anywhere}
+.message.error{color:#ffaaa0}
+.message[hidden]{display:none}
+.goal{margin:10px 0;color:#bbb;overflow-wrap:anywhere}
+.meta{color:#777;font-size:11px;overflow-wrap:anywhere}
+.back-button{padding:7px 10px;background:#ddd;color:#111;border:0;border-radius:3px;font:inherit;cursor:pointer}
+.task-view{width:100%;padding-top:12px}.task-view[hidden],#overview[hidden]{display:none}.task-heading{display:flex;align-items:flex-start;gap:10px}.back-button{flex:none}.task-title{min-width:0;margin:0;font-size:15px;overflow-wrap:anywhere}.task-info{margin:6px 0 12px;color:#888;font-size:11px}.diagnostics{margin:10px 0;border-top:1px solid var(--line);padding-top:8px}.diagnostics summary{color:#888;cursor:pointer}.diagnostic-body{padding:7px;color:#777;font-size:11px}.conversation{padding:12px 0;border-top:1px solid var(--line)}.conversation h2{font-size:11px;color:#999}.turn{padding:8px 0;border-top:1px solid #252525;white-space:pre-wrap;overflow-wrap:anywhere}.turn-label{color:#777;font-size:10px}
+button{font:inherit}
+@media(max-width:320px){main{padding:11px 9px}.role-toggle{gap:4px}.role-count{font-size:11px}}
+</style>
+</head>
+<body><main>
+<header id="app-header"><h1>Agent Team</h1><label for="preset">模型预设</label><select id="preset" aria-label="选择模型预设" disabled><option>正在读取…</option></select>
+<details id="preset-editor" class="preset-editor"><summary>另存为派工预设</summary><form id="preset-form"><label for="custom-name">预设名称</label><input id="custom-name" autocomplete="off" required placeholder="例如：并行审查"><div id="binding-rows"></div><button id="save-preset" type="submit">保存并启用</button></form></details></header>
+<p id="notice" class="message" role="status" aria-live="polite">正在读取团队配置…</p>
+<section id="overview">
+<h2 class="section-title">角色</h2><div id="roles" class="roles"></div>
+</section>
+<section id="task-view" class="task-view" hidden aria-live="polite"><div class="task-heading"><button id="back" class="back-button" type="button">← 返回角色</button><h1 id="task-title" class="task-title"></h1></div><div id="task-info" class="task-info"></div><p id="task-goal" class="goal"></p><details class="diagnostics"><summary>诊断信息</summary><div id="diagnostic-body" class="diagnostic-body"></div></details><section id="conversation" class="conversation"><h2>对话</h2><div id="turns"></div></section></section>
+</main>
+<script>
+const presetSelect=document.querySelector('#preset'),notice=document.querySelector('#notice'),rolesRoot=document.querySelector('#roles'),presetForm=document.querySelector('#preset-form'),presetEditor=document.querySelector('#preset-editor'),customName=document.querySelector('#custom-name'),bindingRows=document.querySelector('#binding-rows'),savePresetButton=document.querySelector('#save-preset'),appHeader=document.querySelector('#app-header'),overview=document.querySelector('#overview'),taskView=document.querySelector('#task-view'),taskTitle=document.querySelector('#task-title'),taskInfo=document.querySelector('#task-info'),taskGoal=document.querySelector('#task-goal'),diagnosticBody=document.querySelector('#diagnostic-body'),turns=document.querySelector('#turns'),backButton=document.querySelector('#back');
+let rpcId=0,pending=new Map(),panelData=null,presetToken=0,liveEpoch=0,pollTimer=null,pollBusy=false,pollPending=false,pageActive=true,selectedJobId=null,selectedTask=null,initialized=false,presetSwitching=false;
+const expanded=new Set(),manuallyCollapsed=new Set(),liveDetails=new Map(),terminal=new Set(['completed','failed','cancelled','blocked','interrupted']);
+let editorPreset=null,editorBindingRefs=new Map(),detailRequest=0,detailRefresh=0;
+const validJobId=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const statusNames={queued:'排队中',running:'进行中',completed:'已完成',failed:'失败',cancelled:'已取消',blocked:'已阻塞',interrupted:'已中断'};
+function statusName(v){return statusNames[v]||String(v||'状态未知')}
+function node(tag,text,cls){const el=document.createElement(tag);if(cls)el.className=cls;el.textContent=text;return el}
+function activityMark(){const mark=node('span','','activity-mark');mark.setAttribute('role','img');mark.setAttribute('aria-label','任务正在进行');mark.title='任务正在进行';return mark}
+function rpc(method,params={}){return new Promise((resolve,reject)=>{const id=++rpcId;pending.set(id,{resolve,reject});parent.postMessage({jsonrpc:'2.0',id,method,params},'*')})}
+function notify(method,params={}){parent.postMessage({jsonrpc:'2.0',method,params},'*')}
+async function callTool(name,args={}){const r=await rpc('tools/call',{name,arguments:args});if(r?.isError)throw Error(r.content?.map(x=>x.text||'').join('\n')||'工具调用失败');return r?.structuredContent}
+function showNotice(text,error=false){notice.hidden=!text;notice.textContent=text||'';notice.className=error?'message error':'message'}
+function roles(){const p=panelData?.presets?.find(x=>x.id===panelData.preset);return Array.isArray(p?.roles)?p.roles:[]}
+function jobsFor(role){return (Array.isArray(panelData?.jobs)?panelData.jobs:[]).filter(j=>j&&(j.role===role.id||j.role===role.label||j.role_id===role.id))}
+function bindingFor(role){const b=role.binding;if(b?.provider==='disabled')return {provider:'disabled'};if(b?.provider==='antigravity'&&['inherit','flash','pro'].includes(b.tier))return {provider:'antigravity',tier:b.tier};if(b?.provider==='codex')return {provider:'codex',model:typeof b.model==='string'?b.model:null};return {provider:'codex',model:typeof role.model==='string'?role.model:null}}
+function configuredModel(role){if(role.source==='host')return '主对话 · 原生 Gemini（宿主管理）';const b=bindingFor(role);if(b.provider==='disabled')return '不可用';if(b.provider==='antigravity')return `原生 Gemini · ${b.tier} 档（派工配置）`;return `GPT / Codex · ${b.model||'适配器默认'}`}
+function syncModelEditor(){if(!panelData||editorPreset===panelData.preset)return;editorPreset=panelData.preset;editorBindingRefs=new Map();bindingRows.replaceChildren();for(const role of roles()){if(!role||typeof role.id!=='string')continue;if(role.source==='host'){bindingRows.append(node('div',`${role.label||role.id} · 主对话原生 Gemini（由宿主管理）`,'native-role'));continue}const row=document.createElement('div');row.className='binding-row';row.append(node('div',role.label||role.id,'section-title'));const controls=document.createElement('div');controls.className='binding-controls';const provider=document.createElement('select');provider.setAttribute('aria-label',`${role.label||role.id} 提供方`);for(const [value,label] of [['disabled','不可用'],['codex','GPT / Codex'],['antigravity','原生 Gemini']]){const option=node('option',label);option.value=value;provider.append(option)}const model=document.createElement('input');model.type='text';model.autocomplete='off';model.placeholder='模型 ID；留空为适配器默认';model.setAttribute('aria-label',`${role.label||role.id} Codex 模型 ID`);const tier=document.createElement('select');tier.setAttribute('aria-label',`${role.label||role.id} Gemini 档位`);for(const [value,label] of [['inherit','继承宿主默认'],['flash','Flash'],['pro','Pro']]){const option=node('option',label);option.value=value;tier.append(option)}const binding=bindingFor(role);provider.value=binding.provider;model.value=binding.model||'';tier.value=binding.tier||'inherit';model.hidden=binding.provider!=='codex';tier.hidden=binding.provider!=='antigravity';provider.addEventListener('change',()=>{model.hidden=provider.value!=='codex';tier.hidden=provider.value!=='antigravity'});controls.append(provider,model,tier);row.append(controls);bindingRows.append(row);editorBindingRefs.set(role.id,{provider,model,tier})}}
+function safeTitle(task){const safe=value=>typeof value==='string'&&value.trim().length>0&&value.trim().length<=80&&!/[\u0000-\u001f\u007f\u0080-\u009f\u2028\u2029]/.test(value);if(safe(task?.title))return task.title.trim();const id=task?.id||task?.job_id||task?.selected_job_id;const role=roles().find(r=>r.id===task?.role)?.label||task?.role||'任务';return `${role} · ${typeof id==='string'?id.slice(0,8):'无标题'}`}
+function renderTaskDetail(){
+ if(!selectedTask)return;
+ taskView.hidden=false;overview.hidden=true;appHeader.hidden=true;taskTitle.textContent=safeTitle(selectedTask);
+ const role=roles().find(r=>r.id===selectedTask.role),native=selectedTask.executor==='antigravity';
+ const actualModel=typeof selectedTask.model==='string'&&selectedTask.model?` · 实际模型 ${selectedTask.model}`:'';
+  taskInfo.replaceChildren(node('span',`${role?.label||selectedTask.role||'任务'} · ${statusName(selectedTask.status)}`));if(selectedTask.status==='running')taskInfo.append(activityMark());if(actualModel)taskInfo.append(node('span',actualModel));if(native)taskInfo.append(node('span',' · 原生角色'));
+ taskGoal.textContent=typeof selectedTask.goal==='string'?selectedTask.goal:'';
+ const diagnosticValues=[['任务 ID',selectedTask.id],['角色',selectedTask.role],['状态',selectedTask.status],['预设',selectedTask.preset],['请求模型',selectedTask.requestedModel],['实际模型',selectedTask.model]];
+ diagnosticBody.replaceChildren();for(const [label,value] of diagnosticValues)if(typeof value==='string'&&value)diagnosticBody.append(node('div',`${label}：${value}`));
+ turns.replaceChildren();const messages=Array.isArray(selectedTask.messages)?selectedTask.messages:[];
+  const publicMessages=messages.filter(message=>typeof message==='string'&&message.trim()&&!internalLog(message));
+  if(publicMessages.length){for(const message of publicMessages){const turn=document.createElement('div');turn.className='turn';turn.append(node('div','Agent 回复','turn-label'),node('div',message));turns.append(turn)}}else turns.append(node('p',Array.isArray(selectedTask.messages)?'暂无公开回复':'正在读取任务对话…','meta'));
+ }
+function internalLog(text){return /^(?:--- (?:Previous )?turn goal:|dispatch_source=|P0:|Codex turn accepted$|Denied server request:|Codex (?:error:|RPC error:|exited)|Turn (?:completed|failed|interrupted):|Job deadline exceeded|Protocol failure:)/i.test(text.trim())}
+function openTask(task){
+ const id=[task?.job_id,task?.selected_job_id,task?.id].find(value=>typeof value==='string'&&validJobId.test(value));if(!id)return;
+ selectedJobId=id;selectedTask={...task,id};const cached=liveDetails.get(id);
+ if(cached?.id===id&&cached.status===task.status)selectedTask={...task,...cached,id};
+ detailRequest++;detailRefresh++;liveEpoch++;overview.hidden=true;taskView.hidden=false;appHeader.hidden=true;renderTaskDetail();
+ if(panelData)renderPanel(panelData);
+ refreshSelectedTask(id,detailRequest);
+}
+function refreshSelectedTask(id,selection=detailRequest){
+ const request=selection,ticket=++detailRefresh;
+ callTool('team_status',{job_id:id}).then(full=>{
+  if(request!==detailRequest||ticket!==detailRefresh||selectedJobId!==id||taskView.hidden||!pageActive)return;
+  if(!full||full.id!==id)throw Error('任务状态响应与所选任务不匹配');
+  liveDetails.set(id,full);selectedTask={...selectedTask,...full,id};if(Array.isArray(panelData?.jobs))panelData.jobs=panelData.jobs.map(job=>job?.id===id?{...job,status:full.status}:job);renderTaskDetail();if(panelData)renderPanel(panelData);
+ }).catch(error=>{
+  if(request!==detailRequest||ticket!==detailRefresh||selectedJobId!==id||taskView.hidden||!pageActive)return;
+  turns.replaceChildren(node('p',`任务详情暂不可用：${error.message}`,'message error'));
+ });
+}
+function returnOverview(){selectedJobId=null;selectedTask=null;detailRequest++;detailRefresh++;liveEpoch++;taskView.hidden=true;overview.hidden=false;appHeader.hidden=false;if(panelData)renderPanel(panelData);if(pageActive)runLiveCycle()}
+function renderPanel(data){if(!data||typeof data!=='object'||!Array.isArray(data.presets)||!Array.isArray(data.jobs))throw Error('团队面板返回格式无法识别');panelData=data;
+ const options=data.presets.filter(p=>p&&typeof p.id==='string');presetSelect.replaceChildren();for(const p of options){const o=node('option',typeof p.label==='string'?p.label:p.id);o.value=p.id;presetSelect.append(o)}if(typeof data.preset==='string')presetSelect.value=data.preset;presetSelect.disabled=!options.length;
+ syncModelEditor();
+   rolesRoot.replaceChildren();for(const role of roles()){if(!role||typeof role.id!=='string')continue;const tasks=jobsFor(role);if(role.source==='disabled'&&!tasks.length)continue;if(tasks.length&&!manuallyCollapsed.has(role.id))expanded.add(role.id);const box=document.createElement('section');box.className='role';const open=expanded.has(role.id),toggle=node('button','');toggle.type='button';toggle.className='role-toggle';toggle.setAttribute('aria-expanded',String(open));const caption=document.createElement('span');caption.className='role-main';caption.append(node('span',`${open?'▾':'▸'} ${role.label||role.id}`));if(tasks.some(t=>t.status==='running'))caption.append(activityMark());caption.append(node('span',`配置 · ${configuredModel(role)}`,'job-meta'));toggle.append(caption,node('span',tasks.length?`${tasks.length} 项任务`:role.source==='host'?'宿主管理':bindingFor(role).provider==='antigravity'?'原生角色':'暂无任务','role-count'));toggle.addEventListener('click',()=>{if(expanded.has(role.id)){expanded.delete(role.id);manuallyCollapsed.add(role.id)}else{expanded.add(role.id);manuallyCollapsed.delete(role.id)}renderPanel(panelData)});box.append(toggle);
+    if(open){const list=document.createElement('div');list.className='role-detail';if(!tasks.length)list.append(node('div',role.source==='host'?'请查看主对话':bindingFor(role).provider==='antigravity'?'原生 Gemini 子会话由宿主运行和查看':'暂无任务','idle'));for(const task of tasks){if(typeof task.id!=='string')continue;const row=document.createElement('div');row.className='job-row';const b=node('button','');b.type='button';b.className='job';b.title=`打开任务：${safeTitle(task)}；状态：${statusName(task.status)}`;b.setAttribute('aria-current',selectedJobId===task.id?'true':'false');b.append(node('span',safeTitle(task),'job-title'));if(task.status==='running')b.append(activityMark());b.append(node('span',statusName(task.status),'job-meta'));b.addEventListener('click',()=>openTask(task));row.append(b);list.append(row)}box.append(list)}rolesRoot.append(box)}if(!roles().length)rolesRoot.append(node('p','当前 Preset 没有可显示的角色。','idle'));if(selectedTask)renderTaskDetail()}
+function scheduleLive(ms=5000){clearTimeout(pollTimer);pollTimer=null;if(pageActive&&document.visibilityState!=='hidden')pollTimer=setTimeout(runLiveCycle,ms)}
+function applyPanel(data){
+ if(Array.isArray(data?.jobs)&&selectedTask){const summary=data.jobs.find(job=>job?.id===selectedJobId);if(summary&&summary.status!==selectedTask.status){const wasRunning=selectedTask.status==='running';selectedTask={...selectedTask,...summary};if(selectedTask.status==='running'||terminal.has(selectedTask.status))renderTaskDetail();if(wasRunning&&terminal.has(selectedTask.status))refreshSelectedTask(selectedJobId,detailRequest)}}
+ renderPanel(data)
+}
+async function runLiveCycle(){if(!initialized||presetSwitching||!pageActive||document.visibilityState==='hidden')return;clearTimeout(pollTimer);pollTimer=null;if(pollBusy){pollPending=true;return}pollBusy=true;pollPending=false;const epoch=liveEpoch;
+ try{const fresh=await callTool('team_panel',{});if(epoch!==liveEpoch||!pageActive)return;applyPanel(fresh);showNotice('');if(selectedJobId&&selectedTask?.status==='running'&&!taskView.hidden)refreshSelectedTask(selectedJobId,detailRequest)}
+ catch(e){if(epoch===liveEpoch)showNotice(`无法读取团队面板：${e.message}`,true)}finally{pollBusy=false;if(pageActive&&document.visibilityState!=='hidden')scheduleLive(pollPending?0:5000)}}
+async function changePreset(){if(!panelData||presetSelect.disabled||presetSwitching)return;const requested=presetSelect.value,token=++presetToken;presetSwitching=true;presetSelect.disabled=true;savePresetButton.disabled=true;liveEpoch++;clearTimeout(pollTimer);pollTimer=null;showNotice('正在切换模型预设…');try{const data=await callTool('team_set_preset',{preset:requested});if(token!==presetToken)return;applyPanel(data);showNotice('')}catch(e){if(token===presetToken){showNotice(`预设切换失败：${e.message}`,true);if(panelData?.preset)presetSelect.value=panelData.preset}}finally{if(token===presetToken){presetSwitching=false;presetSelect.disabled=false;savePresetButton.disabled=false;if(pageActive)runLiveCycle()}}}
+async function savePreset(event){event.preventDefault();if(!panelData||presetSwitching)return;const name=customName.value.trim();if(!name){customName.focus();return}const bindings=Object.fromEntries([...editorBindingRefs.entries()].map(([id,refs])=>[id,refs.provider.value==='disabled'?{provider:'disabled'}:refs.provider.value==='antigravity'?{provider:'antigravity',tier:refs.tier.value}:{provider:'codex',model:refs.model.value.trim()||null}]));const token=++presetToken;presetSwitching=true;presetSelect.disabled=true;savePresetButton.disabled=true;liveEpoch++;clearTimeout(pollTimer);pollTimer=null;showNotice('正在保存并启用派工预设…');try{const data=await callTool('team_save_preset',{preset:name,bindings});if(token!==presetToken)return;editorPreset=null;applyPanel(data);presetEditor.open=false;customName.value='';showNotice('自定义预设已启用')}catch(e){if(token===presetToken)showNotice(`保存预设失败：${e.message}`,true)}finally{if(token===presetToken){presetSwitching=false;presetSelect.disabled=false;savePresetButton.disabled=false;if(pageActive)runLiveCycle()}}}
+ presetSelect.addEventListener('change',changePreset);presetForm.addEventListener('submit',savePreset);backButton.addEventListener('click',returnOverview);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){pageActive=false;liveEpoch++;detailRefresh++;clearTimeout(pollTimer);pollTimer=null}else{pageActive=true;liveEpoch++;runLiveCycle()}});
+window.addEventListener('pagehide',()=>{pageActive=false;liveEpoch++;detailRefresh++;clearTimeout(pollTimer);pollTimer=null});window.addEventListener('pageshow',()=>{pageActive=true;liveEpoch++;runLiveCycle()});
+window.addEventListener('message',event=>{if(event.source!==parent||!event.data||event.data.jsonrpc!=='2.0')return;const m=event.data;if(m.id!=null&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);if(m.error)p.reject(Error(m.error.message||'宿主请求失败'));else p.resolve(m.result);return}if(m.method==='ui/notifications/tool-result'){const name=m.params?.name??m.params?.toolName,output=m.params?.structuredContent??m.params?.result?.structuredContent,selectedJob=name==='team_open'||output?.selected_job_id||output?.job_id;const id=selectedJob&&output&&[output.job_id,output.selected_job_id,output.id].find(value=>typeof value==='string'&&validJobId.test(value));if(id&&typeof output.status==='string'){openTask({...output,id});return}if(name==='team_open'||output?.selected_job_id||output?.job_id){if(pageActive)runLiveCycle();return}if(name==='team_panel'||name==='team_status'||name==='team_set_preset'||name==='team_save_preset')return;if(pageActive)runLiveCycle()}});
+async function initialize(){try{const response=await rpc('ui/initialize',{protocolVersion:'2026-01-26',appInfo:{name:'Agent Team',version:'1.0.0'},appCapabilities:{}});if(response?.hostContext?.theme)document.documentElement.dataset.theme=response.hostContext.theme;notify('ui/notifications/initialized');initialized=true;await runLiveCycle()}catch(e){showNotice(`无法连接宿主：${e.message}`,true)}}initialize();
+</script></body></html>

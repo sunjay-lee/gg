@@ -1,0 +1,36 @@
+name: Linux Alpha
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check Linux test prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bubblewrap
+          bwrap --unshare-all --ro-bind / / /usr/bin/true
+          python3 -c 'import pty; import os; m,s=pty.openpty(); os.close(m); os.close(s)'
+          node -e "require('node:sqlite')"
+      - name: Run offline tests
+        run: node --test --test-concurrency=4 tests/*.test.mjs
+      - name: Verify reproducible archive and public documents
+        run: |
+          python3 scripts/package-release.py
+          (cd dist && sha256sum -c SHA256SUMS)
+          cp dist/SHA256SUMS "$RUNNER_TEMP/first-build.sha256"
+          python3 scripts/package-release.py
+          (cd dist && sha256sum -c "$RUNNER_TEMP/first-build.sha256" && sha256sum -c SHA256SUMS)
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf dist/agent-team-*.tar.gz -C "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP"/unpacked/agent-team-*/
+          for file in README.md SECURITY.md LICENSE THIRD-PARTY.md docs/install-and-use.md; do test -s "$file"; done

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "binding": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/cli.mjs", "mcp"],
+      "tools": { "binding_check": { "eager": true } }
+    }
+  }
+}

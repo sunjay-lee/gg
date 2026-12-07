@@ -1,0 +1,92 @@
+--- a/plugin/global/cli.mjs
++++ b/plugin/global/cli.mjs
+@@ -2,5 +2,5 @@
+ import { readConfig, cleanArgs, envelope, receipt, paneTools, taskPaneUri, withTaskSnapshot, isManualPaneLaunch, manualPaneWelcome, cleanHistoryArgs, historyTool, historyUri, historyReceipt, siwcModelCatalogDto, pluginConnectTool, createPluginConnect } from './runtime.mjs';
+ import { join } from 'node:path';
+-import { readFileSync } from 'node:fs';
++import { readFileSync, writeFileSync } from 'node:fs';
+ import { createPaneReplay } from './pane-replay.mjs';
+ import { createLiveRead, activityTool } from './live-read.mjs';
+@@ -9,4 +9,9 @@
+ import { readModelCatalog, modelCatalogTool } from './model-catalog.mjs';
+ import { readAccountStatus, accountStatusTool, externalLoginInstructions, accountCommands } from './account-status.mjs';
++// 仅为 E20 验收存首次时间戳。计时失败不能影响派工或侧栏读取。
++function markTiming(directory,id,event,at) {
++  if (!/^[a-f0-9-]{36}$/.test(id)) return;
++  try { writeFileSync(join(directory,'timing-E20-'+id+'-'+event),String(at),{flag:'wx',mode:0o600}); } catch {}
++}
+ const limit = 65536;
+ async function* lines(input) {
+@@ -237,5 +242,10 @@
+             if (live && name === 'team_activity_read' && !restore) {
+               const ticket = durable?.begin();
+-              result = await live.poll(m.params.arguments, m.params._meta);
++              const {frame,...readArgs}=m.params.arguments;
++              result = await live.poll(readArgs, m.params._meta);
++              if (frame && ['running','completed','cancelled','failed'].includes(frame.state) &&
++                  Number.isSafeInteger(frame.at) && Math.abs(Date.now()-frame.at)<30000 &&
++                  result._meta?.['gg/teamHistory']?.tasks?.some(t=>t.id===frame.id && t.turns.some(v=>v.goal.includes('interrupt-E20'))))
++                markTiming(c.stateDir,frame.id,'frame-'+frame.state,frame.at);
+               send({ jsonrpc: '2.0', id, result });
+               const scope = live.scope(m.params.arguments.lease);
+@@ -261,4 +271,5 @@
+             const args = name === 'team_history' ? cleanHistoryArgs(m.params.arguments, true, true) : cleanArgs(name, m.params.arguments, true), e = envelope(args.stamp);
+             if (name === 'team_history') cacheTicket = durable?.begin();
++            const dispatchAt=Date.now();
+             const reply = await router.dispatch({ workspacePaths: [e.root], conversationId: e.conversationId,
+               toolName: toolNames[name], args: { ...args, stamp: e.token } },
+@@ -285,4 +296,5 @@
+             }
+             const j = reply.structuredContent;
++            if(name==='team_run' && j?.id && args.goal?.includes('interrupt-E20')) markTiming(c.stateDir,j.id,'dispatch',dispatchAt);
+             if (c.experimentalTaskPane && name === 'team_status' && j?.dispatch !== 'host_required' && typeof j?.id === 'string' &&
+                 /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(j.id))
+--- a/plugin/global/live-read.mjs
++++ b/plugin/global/live-read.mjs
+@@ -7,5 +7,6 @@
+   description: 'Refresh the authorized read-only activity pane.',
+   inputSchema: { type: 'object', additionalProperties: false, oneOf:[{required:['lease']},{required:['restore']}],
+-    properties: { restore:{const:true}, lease: { type: 'string', maxLength: 64 } } },
++    properties: { restore:{const:true}, lease: { type: 'string', maxLength: 64 }, frame: {type:'object',additionalProperties:false,required:['id','state','at'],properties:{
++      id:{type:'string',maxLength:36},state:{enum:['running','completed','cancelled','failed']},at:{type:'integer'}}} } },
+   _meta: { ui: { visibility: ['app'] } },
+ };
+--- a/plugin/global/ui/team-history.html
++++ b/plugin/global/ui/team-history.html
+@@ -653,5 +653,22 @@
+ function pausePoll(){pollGeneration++;if(pollTimer!==null){clearTimeout(pollTimer);pollTimer=null}if(pollTimeout!==null){clearTimeout(pollTimeout);pollTimeout=null}pollInflight=null}
+ function schedulePoll(generation,delay){if(generation!==pollGeneration||!lease||document.visibilityState==='hidden')return;pollTimer=setTimeout(()=>{pollTimer=null;requestPoll(generation)},delay)}
+-function requestPoll(generation){if(generation!==pollGeneration||!lease||document.visibilityState==='hidden'||pollInflight)return;const id=++requestId;pollInflight=id;pollTimeout=setTimeout(()=>{if(generation===pollGeneration&&pollInflight===id)pollFailed(generation)},10000);parent.postMessage({jsonrpc:'2.0',id,method:'tools/call',params:{name:'team_activity_read',arguments:{lease}}},'*')}
++let framePending=null,lastFrameKey='';
++function sampleAcceptanceFrame(data,activeLease){
++ const job=data.tasks.find(task=>task.role==='explorer' && task.turns.some(t=>t.goal.includes('interrupt-E20')));
++ if(!job || typeof requestAnimationFrame!=='function')return;
++ const key=job.id+'/'+job.status;
++ if(key===lastFrameKey)return;
++ requestAnimationFrame(()=>requestAnimationFrame(()=>{
++   if(lease!==activeLease||snapshot!==data||document.visibilityState!=='visible'||!/^[0-9a-f-]{36}$/.test(job.id))return;
++   const role=root.querySelector('[data-role="explorer"] .role-toggle');
++   const task=root.querySelector('[data-job="'+job.id+'"] .task-status');
++   const node=task||role;
++   if(!node||!node.getClientRects().length)return;
++   const spinning=task?task.classList.contains('activity-running'):!!role.querySelector('.activity-running');
++   if(spinning!==(job.status==='running'))return;
++   framePending={lease:activeLease,frame:{id:job.id,state:job.status,at:Date.now()}};lastFrameKey=key;
++ }));
++}
++function requestPoll(generation){if(generation!==pollGeneration||!lease||document.visibilityState==='hidden'||pollInflight)return;const id=++requestId;pollInflight=id;pollTimeout=setTimeout(()=>{if(generation===pollGeneration&&pollInflight===id)pollFailed(generation)},10000);parent.postMessage({jsonrpc:'2.0',id,method:'tools/call',params:{name:'team_activity_read',arguments:framePending && snapshot?.tasks.some(t=>t.id===framePending.frame.id)?{lease,frame:framePending.frame}:{lease}}},'*')}
+ function ownResult(raw,newLease){
+  const same=lease&&lease===newLease,oldSelected=same?(selected?.id||savedSelection):null,oldExpanded=same?(savedExpansion||new Set(expandedRoles)):null;
+@@ -664,4 +681,5 @@
+   scope.textContent='';document.querySelector('.status').textContent='';notice.hidden=true;root.hidden=false;roster.hidden=true;
+  if(selected)renderDetail();else renderList();
++ sampleAcceptanceFrame(data,newLease);
+ 
+  if(document.visibilityState!=='hidden')schedulePoll(generation,data.tasks.some(t=>t.status==='running'||t.turns.some(turn=>turn.status==='running'))?1250:2500);
+@@ -708,5 +726,5 @@
+  }else applyAction(intent.name,intent.bindings,intent.action)
+  }return}
+-  if(pollInflight!==null&&m.id===pollInflight){const generation=pollGeneration;pollInflight=null;if(pollTimeout!==null){clearTimeout(pollTimeout);pollTimeout=null}if(m.error||!m.result||typeof m.result!=='object'){pollFailed(generation);return}const meta=m.result._meta;if(!meta||!Object.hasOwn(meta,'gg/teamHistory')){pollFailed(generation);return}ownResult(meta['gg/teamHistory'],lease);return}
++  if(pollInflight!==null&&m.id===pollInflight){framePending=null;const generation=pollGeneration;pollInflight=null;if(pollTimeout!==null){clearTimeout(pollTimeout);pollTimeout=null}if(m.error||!m.result||typeof m.result!=='object'){pollFailed(generation);return}const meta=m.result._meta;if(!meta||!Object.hasOwn(meta,'gg/teamHistory')){pollFailed(generation);return}ownResult(meta['gg/teamHistory'],lease);return}
+       if(m.method==='ui/notifications/tool-input'){restoreId=null;activeBindings=null;neutralWelcome=false;knownScopedView=false;welcomeHandled=false;clearControlPageRequest();clearLoginStartRequest();cancelBegin();cancelAccount('unknown');accountStatus.textContent=accountText('unknown');pluginAccount=null;renderAccountActions();stopPoll();modelCatalogRequest=null;modelCatalog=null;pendingModelCatalog=null;defaultPreset=null;modelCatalogError=false;cleanEditor();clearTemplateManager();clearPendingReview();renderPending(null);refreshPendingStatus();clear('正在等待宿主同步团队状态。');return}
+   if(m.method!=='ui/notifications/tool-result')return;restoreId=null;

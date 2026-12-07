@@ -1,0 +1,318 @@
+import { lstatSync, realpathSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { writerErrors, writerDescription, writerLimits, supportsBackgroundWait, roleIds, verifyFilesSchema, validVerifyFiles, validReviewTarget, reviewTargetSchema } from '../mcp/roles.mjs';
+export const toolNames = Object.freeze(Object.fromEntries(['run', 'status', 'continue'].map(n => [`team_${n}`, `mcp_agent-team-global_team_team_${n}`])));
+export const explorerWaitTool = {
+  name: 'team_explorer_wait', description: 'Wait once for the specified plugin job and turn (including Fixer, implementation Designer and Reviewer).',
+  inputSchema: { type:'object', additionalProperties:false, required:['job_id','turn'], properties:{
+    job_id:{type:'string',maxLength:36}, turn:{type:'integer',minimum:1}, stamp:{type:'string',maxLength:32768} } },
+};
+export const explorerCancelTool = {
+  ...explorerWaitTool, name:'team_explorer_cancel',
+  description:'Cancel the specified job turn.',
+};
+const explorerControl = name => name === 'team_explorer_wait' || name === 'team_explorer_cancel';
+export const historyToolName = 'mcp_agent-team-global_team_team_history';
+export const historyUri = 'ui://agent-team-global/team-history.html';
+const object = v => v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
+const fail = () => { throw Error('global_request_rejected'); };
+export const pluginConnectTool = Object.freeze({
+  name: 'team_account_connect_start',
+  description: 'Begin ChatGPT authorization after an explicit connect click in the plugin panel.',
+  inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+  _meta: { ui: { visibility: ['app'] } },
+});
+
+// App visibility is not proof of a gesture. This only prepares a temporary
+// attempt; account mutation requires external consent and a verified callback.
+export function createPluginConnect({ controller, now = Date.now, cooldownMs = 30000 }) {
+  let pending = false, nextLaunch = -Infinity, closed = false;
+  return Object.freeze({
+    async start(args) {
+      if (!object(args) || Object.keys(args).length || closed || pending ||
+          now() < nextLaunch || typeof controller?.connectStart !== 'function') fail();
+      pending = true;
+      nextLaunch = now() + cooldownMs;
+      let retained = false;
+      try {
+        const attempt = await controller.connectStart({ consent: true });
+        if (closed || attempt?.status !== 'pending' ||
+            typeof attempt.authorizationUrl !== 'string' || attempt.authorizationUrl.length > 16384 ||
+            !attempt.completion || typeof attempt.completion.then !== 'function') fail();
+        const url = new URL(attempt.authorizationUrl);
+        if (url.origin !== 'https://auth.openai.com' || url.pathname !== '/api/accounts/authorize'
+            || url.username || url.password || url.hash) fail();
+        retained = true;
+        void Promise.resolve(attempt.completion).catch(() => {}).finally(() => { pending = false; });
+        return { content: [], _meta: { 'gg/pluginLogin': { authorizationUrl: attempt.authorizationUrl } } };
+      } catch { fail(); } finally { if (!retained) pending = false; }
+    },
+    close() { closed = true; },
+  });
+}
+// Single public DTO boundary. Backend/controller retain official model slugs.
+export function siwcModelCatalogDto(catalog, { modelPolicy = 'account-catalog', model } = {}) {
+  const models = Array.isArray(catalog?.models) ? catalog.models.map(m => ({
+    id: m.slug, label: m.display_name, selectable: true, hidden: false,
+    ...(Array.isArray(m.efforts) && m.efforts.length && m.efforts.length <= 32 &&
+      m.efforts.every(x => typeof x === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(x)) ? { efforts: [...m.efforts] } : {}),
+  })) : [];
+  return { status: catalog?.status ?? 'unavailable', source: 'siwc', modelPolicy, models,
+    ...(models.some(m => m.id === model) ? { defaultModel: model } : {}) };
+}
+export const templateCatalogReadTool = {
+  name: 'team_template_catalog_read', description: 'Read the current shared template definitions; no edit permission is issued.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  _meta: { ui: { visibility: ['app'] } },
+};
+export function templateCatalogMeta(presets, meta) {
+  try { return { 'gg/templateCatalog': presets.catalog(meta) }; }
+  catch { return { 'gg/templateCatalogError': 'template_file_unavailable' }; }
+}
+function privatePath(p, directory) {
+  if (typeof p !== 'string' || !isAbsolute(p) || realpathSync(p) !== p) fail();
+  const s = lstatSync(p);
+  if (s.uid !== process.getuid() || (s.mode & 0o777) !== (directory ? 0o700 : 0o600) ||
+      (directory ? !s.isDirectory() : !s.isFile())) fail();
+}
+export function readConfig(path) {
+  privatePath(path, false); privatePath(dirname(path), true);
+  if (lstatSync(path).size > 65536) fail();
+  const c = JSON.parse(readFileSync(path, 'utf8'));
+   if (!object(c) || Object.keys(c).some(k => !['version','key','ledger','stateDir','projects','appServerBin','codexBin','model','codexHome','modelPolicy','experimentalTaskPane','experimentalTeamHistory','pluginAccount','pluginStateDir'].includes(k)) ||
+      ('modelPolicy' in c && !['pinned', 'account-catalog'].includes(c.modelPolicy)) ||
+      ('experimentalTaskPane' in c && typeof c.experimentalTaskPane !== 'boolean') ||
+      ('experimentalTeamHistory' in c && typeof c.experimentalTeamHistory !== 'boolean') ||
+      (c.experimentalTaskPane === true && c.experimentalTeamHistory === true) ||
+      c.version !== 1 || typeof c.key !== 'string' || !/^[a-f0-9]{64}$/i.test(c.key) ||
+      !Array.isArray(c.projects) || !c.projects.length || c.projects.length > 64) fail();
+   for (const p of [c.ledger, c.stateDir]) {
+    privatePath(p, true);
+    if (dirname(p) !== dirname(path)) fail();
+   }
+   if ('pluginAccount' in c && typeof c.pluginAccount !== 'boolean') fail();
+   if ('appServerBin' in c && (!c.pluginAccount || typeof c.appServerBin !== 'string' || !isAbsolute(c.appServerBin) || realpathSync(c.appServerBin) !== c.appServerBin || !lstatSync(c.appServerBin).isFile())) fail();
+   if (c.pluginAccount) {
+     if (!c.experimentalTeamHistory || c.modelPolicy !== 'account-catalog') fail();
+     if ('codexBin' in c || 'codexHome' in c) fail();
+     privatePath(c.pluginStateDir, true);
+     if (dirname(c.pluginStateDir) !== dirname(path) ||
+         [c.stateDir, c.ledger].includes(c.pluginStateDir)) fail();
+   } else if ('pluginStateDir' in c) fail();
+  for (const root of c.projects) {
+    if (typeof root !== 'string' || !isAbsolute(root) || realpathSync(root) !== root ||
+        execFileSync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', timeout: 3000 }).trim() !== root) fail();
+  }
+   if (!c.pluginAccount && (typeof c.codexBin !== 'string' || !isAbsolute(c.codexBin) || realpathSync(c.codexBin) !== c.codexBin || !lstatSync(c.codexBin).isFile() ||
+       typeof c.codexHome !== 'string' || !isAbsolute(c.codexHome) || realpathSync(c.codexHome) !== c.codexHome ||
+       typeof c.model !== 'string')) fail();
+   if (c.model !== undefined && (typeof c.model !== 'string' || !c.model.trim() || c.model.length > 128 || /[\x00-\x1f]/.test(c.model) ||
+       (c.pluginAccount && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(c.model)))) fail();
+  return { ...c, dispatchConfig: { key: Buffer.from(c.key, 'hex'), roots: [...c.projects], ledger: c.ledger,
+    toolNames: { ...toolNames, ...(c.pluginAccount ? {team_explorer_wait:"mcp_agent-team-global_team_team_explorer_wait",team_explorer_cancel:"mcp_agent-team-global_team_team_explorer_cancel"} : {}), ...(c.experimentalTeamHistory ? { team_history: historyToolName } : {}) } } };
+}
+export function cleanHistoryArgs(value, stamped = false, allowPlanning = false) {
+  if (!object(value) || Object.keys(value).some(k => !['toolSummary', ...(allowPlanning ? ['for_planning'] : []), ...(stamped ? ['stamp'] : [])].includes(k))) fail();
+  if ('toolSummary' in value && !text(value.toolSummary, 80)) fail();
+  if (stamped && (typeof value.stamp !== 'string' || value.stamp.length > 32768 || !/^[A-Za-z0-9_-]+$/.test(value.stamp))) fail();
+  if ('for_planning' in value && typeof value.for_planning !== 'boolean') fail();
+  return { ...(stamped ? { stamp: value.stamp } : {}), ...('for_planning' in value ? { for_planning: value.for_planning } : {}) };
+}
+export function historyReceipt(reply) {
+  const bundle = reply?.structuredContent;
+  if (reply?.isError || !object(bundle) || Buffer.byteLength(JSON.stringify(bundle)) > 262144) fail();
+  const roster = Array.isArray(reply.dispatchRoles) && reply.dispatchRoles.every(id => roleIds.includes(id))
+    ? ' Available specialists for new work in this conversation: ' + (reply.dispatchRoles.join(', ') || 'none') + '.'
+    : reply.dispatchRoles === null ? ' Current roster unavailable. Do not delegate until it is known.' : '';
+  return { content: [{ type: 'text', text: 'Authorized team history is available in the auxiliary pane.' + roster }],
+    _meta: { 'gg/teamHistory': bundle } };
+}
+export const historyTool = {
+  name: 'team_history',
+  description: 'Open this conversation’s team panel. First planning call: for_planning=true to bind the roster.',
+  inputSchema: { type: 'object', additionalProperties: false, properties: { for_planning: { type: 'boolean' }, stamp: { type: 'string', maxLength: 32768 } } },
+  _meta: { ui: { resourceUri: historyUri, visibility: ['model'] },
+    'com.google.antigravity/ui': { entrypoints: [{ type: 'aux_pane', title: '团队' }] } },
+};
+const text = (v, max) => typeof v === 'string' && v.trim() && v.length <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(v);
+export function cleanArgs(name, value, stamped = false) {
+  if (!object(value) || (!Object.hasOwn(toolNames, name) && !explorerControl(name))) fail();
+  const allowed = explorerControl(name) ? ['job_id','turn'] : name === 'team_status' ? ['job_id'] : ['goal','role','files','candidate','auto_route', ...(name === 'team_run' ? ['title','implementation'] : ['job_id','amend','verify_files'])];
+  if (Object.keys(value).some(k => ![...allowed, 'toolSummary', ...(stamped ? ['stamp'] : [])].includes(k))) fail();
+  if ('toolSummary' in value && !text(value.toolSummary, 80)) fail();
+  if (explorerControl(name) && (!Number.isSafeInteger(value.turn) || value.turn < 1)) fail();
+  if (name !== 'team_status' && !explorerControl(name)) {
+    if (typeof value.goal !== 'string' || !value.goal.trim() || value.goal.length > 16000 || !roleIds.includes(value.role)) fail();
+    if ('implementation' in value && (value.role !== 'designer' || value.implementation !== true)) fail();
+    if ('amend' in value && typeof value.amend !== 'boolean') fail();
+    if ('verify_files' in value && !validVerifyFiles(value.role, value.verify_files)) fail();
+    if ('candidate' in value && (value.role !== 'reviewer' || 'files' in value || !validReviewTarget(value.candidate))) fail();
+    if ('auto_route' in value && typeof value.auto_route !== 'boolean') fail();
+    if ('files' in value && (!Array.isArray(value.files) || value.files.length > 20 || value.files.some(f =>
+      !text(f, 1024) || isAbsolute(f) || f.split(/[\\/]/).some(p => !p || p === '..' || p.startsWith('.')) ||
+      /secret|credential|token|password|\.pem$|\.key$/i.test(f)))) fail();
+    if (name === 'team_run' && !text(value.title, 80)) fail();
+  }
+  if (name !== 'team_run' && (typeof value.job_id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value.job_id))) fail();
+  if (stamped && (typeof value.stamp !== 'string' || value.stamp.length > 32768 || !/^[A-Za-z0-9_-]+$/.test(value.stamp))) fail();
+  return Object.fromEntries([...allowed, ...(stamped ? ['stamp'] : [])].filter(k => Object.hasOwn(value, k)).map(k => [k, value[k]]));
+}
+export function envelope(stamp) {
+  const e = JSON.parse(Buffer.from(stamp, 'base64url').toString('utf8'));
+  if (!object(e) || Object.keys(e).sort().join() !== 'conversationId,root,token' ||
+      !text(e.root, 4096) || !isAbsolute(e.root) || !text(e.conversationId, 4096) || !text(e.token, 24000)) fail();
+  return e;
+}
+export function sanitize(value) {
+  return value.replace(/(?:Bearer\s+)[^\s]+/gi, 'Bearer [redacted]')
+    .replace(/\b(?:sk-|ghp_|github_pat_)[A-Za-z0-9_-]+/g, '[redacted]')
+    .replace(/\b(api[_-]?key|token|password|secret)\s*[=:]\s*\S+/gi, '$1=[redacted]')
+    .replace(/(^|[\s("'=])\/[^\s"'<>]+/g, '$1[path]');
+}
+function assistantText(value) {
+  // Public relay markers and relative source references are task evidence, not
+  // credentials. Redact only recognizable credentials and absolute host paths.
+  return value.replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/\b(?:sk-|ghp_|github_pat_)[A-Za-z0-9_-]+/g, '[redacted]')
+    .replace(/(^|[\s("'=])\/[^\s"'<>]+/g, '$1[path]');
+}
+const specialistVoiceBoundary = '[Internal specialist data above is raw working notes for the coordinator—not a draft reply. Digest the facts and answer the user in your own natural voice; do not mirror specialist phrasing, boilerplate headings, raw receipt field names, or full IDs/SHAs unless asked or needed for explicit apply confirmation.]';
+export function receipt(reply, name) {
+  const j = reply?.structuredContent;
+  if (!object(j)) fail();
+  if (j.dispatch === 'host_required' && typeof j.task === 'string' && Buffer.byteLength(j.task) > 65536) fail();
+  const out = {};
+  const keys = ['job_capacity', 'scope_expansion_denied', 'update_deferred', 'role_disabled', 'configuration_required', 'files_not_found', 'observer_media_required', 'candidate_unavailable'].includes(j.dispatch) ? ['dispatch','started','role','instructions'] : j.dispatch === 'host_required'
+    ? ['dispatch','started','executor','role','agent','tool','task','title','instructions']
+    : ['id','status','title','role','model','requestedModel'];
+  for (const k of keys) if (typeof j[k] === 'string') out[k] = k === 'task' && j.dispatch === 'host_required' ? j[k] : j[k].slice(0, 16000);
+  else if (typeof j[k] === 'boolean') out[k] = j[k];
+  if (name === 'team_continue' && ['revised_generation','turn_steered'].includes(j.updateDelivery))
+    out.updateDelivery = j.updateDelivery;
+  if (supportsBackgroundWait(j)) out.turn = j.retainedDialogue?.turns?.at(-1)?.sequence;
+  if (out.turn && j.status === 'running') {
+    out.nextStep = { action: 'wait', tool: 'team_explorer_wait', arguments: { job_id: j.id, turn: out.turn } };
+    out.nextAction = 'Call team_explorer_wait once with this id as job_id and this turn. End the supervisor turn while it runs. Verify the returned evidence on wake.';
+  }
+  if(j.dispatch==='host_required') out.nextStep={action:'invoke_native',tool:j.tool,agent:j.agent,taskField:'task'};
+  if(j.dispatch==='configuration_required' && ['designer','fixer'].includes(j.role)) out.writeLimits=writerLimits;
+  const fixerTarget = { fixer_job_id: j.id, commit: j.candidate?.commit };
+  if (['fixer','designer'].includes(j.role) && j.status === 'completed' && !j.resolutionRequired && validReviewTarget(fixerTarget)) out.candidate = fixerTarget;
+  if (['fixer','designer'].includes(j.role) && j.status === 'failed' && validReviewTarget(fixerTarget)) {
+    out.retainedCandidate = fixerTarget;
+    out.validationHint = 'Retry team_continue on this same job. Omit files to keep the original write scope. ' +
+      (j.role === 'fixer' ? 'For read-only checks, verify_files is optional. ' : '') +
+      'You can also validate the retained SHA in a detached checkout before approval. Working-tree Explorer results cover only the current tree.';
+  }
+  if (j.role === 'reviewer' && validReviewTarget(j.reviewTarget)) out.reviewTarget = j.reviewTarget;
+  if ((name === 'team_status' || j.status !== 'running') && Array.isArray(j.currentAssistantMessages) && j.currentAssistantMessages.every(s => typeof s === 'string'))
+    out.currentAssistantMessages = j.currentAssistantMessages.slice(-100).map(s => assistantText(s.slice(0, 8000)));
+  if (j.executor === 'explorer-app' && j.status === 'completed' && Array.isArray(j.verificationReceipts)) {
+    const turn = j.retainedDialogue?.turns?.at(-1)?.sequence;
+    const checks = j.verificationReceipts.filter(r => r?.turn === turn && r.tool === 'verify_python').slice(-4);
+    if (checks.length) out.verification = checks.map(r => ({
+      status:r.status,exitCode:r.exitCode,elapsedMs:r.elapsedMs,
+      files:r.inputs.map(input => input.path),stdout:assistantText(r.stdout.slice(0,2048)),
+      ...(r.stderr ? {stderr:assistantText(r.stderr.slice(0,512))} : {}),
+    }));
+  }
+  if (j.waitTimedOut === true && j.status === 'running') {
+    out.waitTimedOut = true;
+    out.nextStep={action:'query',tool:'team_status',arguments:{job_id:j.id}};
+    out.nextAction = 'Still running after bounded wait. Results are not automatically pushed. Call team_status with this job_id and fresh host authorization.';
+  }
+  if (j.status === 'failed') {
+    const diagnostics = Array.isArray(j.messages) ? j.messages.filter(s => typeof s === 'string' && /(?:failed|failure|error|exited|deadline|interrupted)/i.test(s) && !/^---|dispatch_source=|P0:/.test(s)) : [];
+    out.error = sanitize((diagnostics.at(-1) || 'Codex job failed; no further diagnostic available.').slice(0, 2000));
+    if (j.executor === 'siwc') {
+      const code = typeof j.failureCode === 'string' && /^[a-z_]{1,60}$/.test(j.failureCode) ? j.failureCode : null;
+      out.error = code ? `ChatGPT 订阅请求失败（${code}），未切换模型。`
+        : 'ChatGPT 订阅请求失败；旧任务未记录具体原因，未切换模型。';
+      if (['candidate_diff_limit','candidate_file_limit'].includes(code)) { out.error=code==='candidate_diff_limit'?'候选差异超过 48000 字节。':'候选文件超过 16000 字节。'; out.writeLimits=writerLimits; }
+      if (Object.hasOwn(writerErrors,code)) out.error=writerErrors[code];
+      if (code==='candidate_stale') { delete out.retainedCandidate; delete out.validationHint; }
+      if (code === 'input_too_large') out.error = '任务目标与当前快照合计超过 64 KiB。请缩短目标或减少文件；候选审查请保留指定提交。';
+    }
+  }
+  // Bound the complete duplicated JSON response, including escaped text.
+  while (Buffer.byteLength(JSON.stringify(out)) > 110_000 && out.currentAssistantMessages?.length)
+    out.currentAssistantMessages.shift();
+  const content = [{ type: 'text', text: JSON.stringify(out) }];
+  if (out.currentAssistantMessages?.length) content.push({ type: 'text', text: specialistVoiceBoundary });
+  return { content, structuredContent: out, ...(reply.isError ? { isError: true } : {}) };
+}
+export const taskPaneUri = 'ui://agent-team-global/task-snapshot.html';
+export function isManualPaneLaunch(value) {
+  if (!object(value) || Object.keys(value).some(k => k !== 'toolSummary')) return false;
+  if ('toolSummary' in value && !text(value.toolSummary, 80)) fail();
+  return true;
+}
+export function manualPaneWelcome() {
+  const welcome = { view: 'welcome', message: 'No task is selected. Ask the host for a freshly authorized team_status result. This pane cannot look up jobs or display a previous conversation.' };
+  return { content: [{ type: 'text', text: welcome.message }], structuredContent: welcome };
+}
+export function paneTools(enabled) {
+  return tools.map(t => enabled && t.name === 'team_status' ? { ...t,
+      description: t.description + ' Empty manual pane launch shows static welcome only; task results still require job_id and a fresh signed stamp.',
+      inputSchema: { ...t.inputSchema, required: [] },
+    _meta: {
+      ui: { resourceUri: taskPaneUri, visibility: ['model'] },
+      'com.google.antigravity/ui': { entrypoints: [{ type: 'aux_pane', title: '任务结果' }] },
+    },
+  } : t);
+}
+export function withTaskSnapshot(result, goal) {
+  const j = result.structuredContent;
+  const snapshot = { ...j, capturedAt: new Date().toISOString(),
+    ...(typeof goal === 'string' ? { goal: assistantText(Array.from(goal).slice(0, 1000).join('')),
+      ...(Array.from(goal).length > 1000 ? { goalTruncated: true } : {}) } : {}),
+    ...(j.currentAssistantMessages ? { currentAssistantMessages: [...j.currentAssistantMessages] } : {}) };
+  for (const key of ['goal', 'error']) if (typeof snapshot[key] === 'string') {
+    const points = Array.from(snapshot[key]);
+    const marker = '\n[… truncated …]';
+    while (Buffer.byteLength(JSON.stringify(points.join('') + marker)) > 2400) points.pop();
+    if (points.length < Array.from(snapshot[key]).length) {
+      snapshot[key] = points.join('') + marker;
+      snapshot[key === 'goal' ? 'goalTruncated' : 'truncated'] = true;
+    }
+  }
+  const bytes = () => Buffer.byteLength(JSON.stringify(snapshot));
+  while (bytes() > 8000 && snapshot.currentAssistantMessages?.length > 1) {
+    snapshot.currentAssistantMessages.shift();
+    snapshot.truncated = true;
+  }
+  if (bytes() > 8000 && snapshot.currentAssistantMessages?.length === 1) {
+    snapshot.truncated = true;
+    const points = Array.from(snapshot.currentAssistantMessages[0]);
+    const marker = '\n[… truncated; bounded task snapshot …]';
+    let low = 0, high = points.length;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      snapshot.currentAssistantMessages[0] = points.slice(0, middle).join('') + marker;
+      if (bytes() <= 8000) low = middle;
+      else high = middle - 1;
+    }
+    snapshot.currentAssistantMessages[0] = points.slice(0, low).join('') + marker;
+  }
+  // Static resource has no identity or lookup capability; only this authorized
+  // result carries data. Total snapshot duplication stays below 32 KiB.
+  // Keep the ordinary text/structured result intact: unsupported UI clients
+  // still receive the same useful answer, rather than a pane-only placeholder.
+  return { ...result, _meta: { 'gg/taskSnapshot': snapshot } };
+}
+export const tools = Object.keys(toolNames).map(name => ({
+  name, description: ({
+    team_run: 'Dispatch an enabled role. Follow nextStep. '+writerDescription,
+    team_status: 'Read job status and current-turn replies.',
+    team_continue: 'Continue this job and role. For active correction send text only with amend=true.',
+  })[name],
+  inputSchema: { type: 'object', additionalProperties: false,
+    required: name === 'team_status' ? ['job_id'] : [name === 'team_run' ? 'title' : 'job_id', 'goal', 'role'],
+    properties: {
+      ...(name === 'team_continue' ? { amend: { type: 'boolean' }, verify_files: verifyFilesSchema } : {}),
+      ...(name !== 'team_status' ? { goal: { type: 'string', minLength: 1, maxLength: 16000 }, role: { type: 'string', enum: roleIds }, auto_route: { type: 'boolean' }, candidate: reviewTargetSchema, files: { type: 'array', description: 'Git-root-relative paths. Investigation: hints. Writers: strict scope. Observer: images/PDFs.', maxItems: 20, items: { type: 'string', maxLength: 1024 } } } : {}),
+      ...(name === 'team_run' ? { implementation: {const:true,description:'Designer: generate reviewed UI candidate.'}, title: { type: 'string', maxLength: 80 } } : { job_id: { type: 'string', maxLength: 36 } }),
+      stamp: { type: 'string', maxLength: 32768 },
+    } },
+}));

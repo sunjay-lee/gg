@@ -1,0 +1,6 @@
+{
+  "name": "agent-team-binding-check",
+  "version": "0.1.0",
+  "displayName": "Synthetic Binding Check",
+  "description": "No-model synthetic workspace binding experiment; requires private temporary acceptance state."
+}

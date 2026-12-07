@@ -1,0 +1,6 @@
+{
+  "name": "global-switch-probe",
+  "version": "0.1.0",
+  "displayName": "Global Switch Probe",
+  "description": "Inert exact-phrase probe for user-level global activation checks across A/B projects; not a production orchestrator."
+}

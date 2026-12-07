@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><title>Team pane acceptance host</title><iframe style="width:700px;height:700px"></iframe>
+<script type="module">
+const frame=document.querySelector('iframe'),info=await fetch('info').then(r=>r.json());
+await fetch('report?event=host-ready');
+const pause=ms=>new Promise(r=>setTimeout(r,ms)),report=s=>fetch('report?event='+encodeURIComponent(s));
+let side='A';
+const send=m=>frame.contentWindow.postMessage({jsonrpc:'2.0',...m},location.origin);
+const doc=()=>frame.contentDocument;
+async function until(check,timeout=10000){for(let n=0;n<timeout/100;n++){if(check())return;await pause(100)}throw Error('expected UI state missing: '+check)}
+function job(key){return doc().querySelector('[data-job="'+info.ids[key]+'"]')}
+function scoped(key){return !!job(key)&&!job(key==='A'?'B':'A')}
+async function history(){send({method:'ui/notifications/tool-result',params:await fetch('history?side='+side).then(r=>r.json())})}
+async function switchTo(next){side=next;send({method:'ui/notifications/host-context-changed',params:{conversationId:next}})}
+async function run(){
+  await history();await until(()=>scoped('A') && job('A').querySelector('.activity-running'));await report('first visible A running');
+  const node=job('A');await pause(2800);if(node!==job('A'))throw Error('unchanged task DOM replaced');
+  await switchTo('B');await history();await until(()=>scoped('B'));await report('B isolated');
+  await pause(306000);if(!scoped('B'))throw Error('B lost isolation');
+  await switchTo('A');await until(()=>scoped('A') && job('A').querySelector('.activity-running'));job('A').click();
+  await until(()=>doc().querySelector('#content').textContent.includes('samples=10; sum=55'));
+  if(doc().querySelector('#content').textContent.includes('B-only'))throw Error('B leaked');
+  await report('A restored with 10 live samples');
+  await until(()=>doc().querySelector('#content').textContent.includes('samples=11; sum=66'),35000);
+  if(doc().querySelector('#content .activity-running'))throw Error('completed job still spinning');
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));await report('completed');
+}
+window.onmessage=async e=>{
+ if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
+ try{
+  const m=e.data;
+  if(m.method==='ui/initialize')send({id:m.id,result:{hostContext:{theme:'dark'}}});
+  if(m.method==='ui/notifications/initialized')await run();
+  if(m.method==='tools/call'){
+   const r=await fetch('rpc?side='+side,{method:'POST',body:JSON.stringify(m)}).then(r=>r.json());send(r)
+  }
+ }catch(err){await report('FAIL '+err)}
+};
+frame.src='pane';
+</script>

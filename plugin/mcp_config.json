@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "agent-team": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/mcp/server.mjs"],
+      "tools": { "team_run": { "eager": true } }
+    }
+  }
+}

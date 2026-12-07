@@ -1,0 +1,52 @@
+# gg · Gemini 与 GPT 的工程协作插件
+
+**gg** 取自 **Gemini** 和 **GPT** 的首字母，也借用了游戏结束时常说的 *good game*。在 Antigravity 里选择 `gg-team`，你可以把一个工程需求从调查交给团队一路做到可审查的改动，最后仍由你决定是否应用。原生 Gemini 对话可以照常使用。
+
+## 为什么做 gg
+
+做工程时，一个人发现的问题，另一个人要能沿着证据复核。gg 让当前对话里的 Gemini 了解需求、选择可用专家、追问和交付。你可以按对话调整团队，只留一个 Explorer，也可以让 GPT 实现改动，再交给独立的 Reviewer 审查。任务的复杂度决定分工。
+
+同一条调查可以中途补充条件，后台结果会回到发起它的对话。涉及写入时，实现者交付固定的 Git 候选提交，测试和审查跟随该版本。这样你能看清谁做了什么、实际测了哪些情况，以及哪些结论还需要自己确认。侧栏保留各个任务的交互记录。
+
+## 实际效果
+
+在一次门店库存桌面验收中，一条普通需求触发了调查、修复和独立审查。团队指出当时只完成静态核对；随后在候选文件上独立执行 JavaScript，七项检查从基线通过三项变为全部通过。另一次季度退款报表验收中，Fixer 用内存 SQLite 执行了候选 SQL，结果可追溯到提交和输入文件。该次验收也暴露出补测要另起候选的问题：当前版本支持在原任务、原提交上追加验证，只读加入仓库样例，保留原有编辑范围。
+
+## 两种协作流程
+
+| 需求 | 在团队对话中怎样完成 |
+|---|---|
+| 只读调查，例如核对库存规则 | Gemini 选择 Explorer → Explorer 搜索工程、读取相关文件并核验 → 结果回到原对话 → Gemini 按证据总结，必要时向同一任务续问。 |
+| 候选改动，例如修复库存判断 | Gemini 按需请 Designer 设计或 Fixer 实现 → 实现者生成 Git 候选 SHA → 对该候选自验、独立审查，必要时补做实测 → 用户决定是否批准并应用。审查通过时，原工作树仍保持原样。 |
+
+账号、执行器和审批的信任边界见 [安全说明](SECURITY.md)。
+
+## 安装
+
+当前发布版本为 Linux Alpha 12（`0.3.0-alpha.12`）。
+
+在 Linux x86_64 准备 Antigravity 桌面、Git 和 Node.js 24。GPT 调查还需本机 Codex App Server、Bubblewrap 和可用的用户命名空间；专家本地核验使用 Python 3 和 prlimit。用 Git 工程的真实绝对路径运行：
+
+```bash
+node scripts/install-global.mjs --home "$HOME" --plugin-account --experimental-team-history --project /absolute/path/to/git-root
+"$HOME/.gemini/bin/agy" plugin validate "$HOME/.gemini/config/plugins/agent-team-global" --strict
+```
+
+默认查找 `/usr/lib/chatgpt/resources/codex`。位置不同可在安装命令追加 `--app-server-bin /absolute/path/to/codex`。重启桌面，打开登记工程，在「团队 → 模板与账号」连接账号并为启用的 GPT 角色选择型号。新建 `gg-team` 对话即可发送普通需求。[首次测试、升级与卸载](docs/install-and-use.md) · [模板格式](docs/templates.md)
+
+## 角色与边界
+
+Explorer 调查与自验，Oracle 诊断，Designer 负责交互和界面，Fixer 实现变更，Observer 读取视觉证据，Reviewer 独立审查。实现型角色生成固定 Git 候选；审批、审查和实际运行记录分别保存。已完成的候选无需先应用就能验收。
+
+Alpha 的普通 Explorer 读取当前工作树。需要实测某个候选时，应在独立检出上运行检查，并将回执绑定原 SHA。自动候选审查仅凭代码无法确认真实浏览器布局。详见[候选实测与已知限制](docs/install-and-use.md#候选版本的实际验收)。
+
+## 开发与发布
+
+```bash
+node --test --test-concurrency=4 tests/*.test.mjs
+python3 scripts/package-release.py
+```
+
+测试包含真实 Git、Linux 隔离进程和 PTY 用例。打包从当前 Git 提交读取发布文件，输出到 `dist/`。完整测试使用源码仓库；运行包包含安装工具、验收样例和用户指南。原创代码与第三方来源见 [MIT 许可证](LICENSE) 和[来源说明](THIRD-PARTY.md)。
+
+Linux CI 运行无需桌面或账号的回归，覆盖本机 Git、Python PTY 和 Bubblewrap，并检查两次构建的归档校验值。桌面派工、账号登录和真实模型返回另做交互验收。复测跨命令的 relay 样例时，用 `node scripts/relay-check.mjs root` 获取当前用户专用的临时目录，在其下创建临时 Git 工程。

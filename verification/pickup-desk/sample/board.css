@@ -1,0 +1,8 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f3f5f5; color: #172e32; font: 16px/1.5 system-ui, sans-serif; }
+main { margin: auto; padding: 16px; max-width: 780px; }
+h1 { font-size: 24px; }
+article { display: grid; grid-template-columns: 240px 210px 150px; gap: 12px; padding: 16px; margin-bottom: 10px; border: 1px solid #c9d5d4; border-radius: 8px; background: white; }
+h2, p { font-size: 16px; margin: 0; }
+.reason { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+summary { cursor: pointer; }

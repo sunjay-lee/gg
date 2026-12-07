@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Public context marker verification</title>
+<h1>Public context marker verification</h1>
+<p>Choose a harmless public marker to submit to the host for future context.
+This does not send a chat message or prove attachment to any model turn.</p>
+<p id="marker"></p>
+<button id="a" disabled>Submit choice A to host</button>
+<button id="b" disabled>Submit choice B to host</button>
+<p id="status" role="status">Waiting for host handshake.</p>
+<script>
+(() => {
+  const status = document.getElementById("status");
+  const buttons = ["a", "b"].map(id => document.getElementById(id));
+  const marker = "public-marker-" + crypto.randomUUID();
+  document.getElementById("marker").textContent = marker;
+  let nextId = 1, latest = 0, ready = false;
+  const pending = new Map();
+  function request(method, params, kind) {
+    const id = nextId++;
+    pending.set(id, kind);
+    if (kind === "update") latest = id;
+    window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+  }
+  buttons.forEach((button, index) => button.addEventListener("click", () => {
+    if (!ready) return;
+    const choice = index === 0 ? "A" : "B";
+    status.textContent = "Submitted to host; acknowledgement pending (not proof of attachment).";
+    request("ui/update-model-context", {
+      content: [{ type: "text", text: `Offline verification public marker: ${marker}; choice: ${choice}. Not authentication or authorization.` }]
+    }, "update");
+  }));
+  window.addEventListener("message", event => {
+    if (event.source !== window.parent) return;
+    const data = event.data;
+    if (!data || data.jsonrpc !== "2.0" || data.method ||
+        !pending.has(data.id)) return;
+    const hasResult = Object.hasOwn(data, "result");
+    const hasError = Object.hasOwn(data, "error");
+    if (hasResult === hasError) return;
+    const kind = pending.get(data.id);
+    pending.delete(data.id);
+    if (kind === "initialize") {
+      if (hasError || data.result?.protocolVersion !== "2026-01-26" ||
+          !data.result.hostCapabilities || !data.result.hostInfo) {
+        status.textContent = "Host handshake failed; submission unavailable.";
+        return;
+      }
+      window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
+      if (!Object.hasOwn(data.result.hostCapabilities, "updateModelContext") ||
+          !data.result.hostCapabilities.updateModelContext) {
+        status.textContent = "Host does not advertise context updates on this surface; submission unavailable.";
+        return;
+      }
+      ready = true;
+      buttons.forEach(button => { button.disabled = false; });
+      status.textContent = "Ready. Host advertises context updates; submissions may still be denied.";
+    } else if (data.id === latest) {
+      status.textContent = hasError
+        ? "Host rejected submission; no attachment verified."
+        : "Host acknowledged submission; not proof of attachment to a model turn.";
+    }
+  });
+  request("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appInfo: { name: "offline-public-marker", version: "1.0.0" },
+    appCapabilities: {}
+  }, "initialize");
+})();
+</script>
+</html>

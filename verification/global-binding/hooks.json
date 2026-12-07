@@ -1,0 +1,16 @@
+{
+  "agent-team-binding-check": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp_agent-team-binding-check_binding_binding_check$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./cli.mjs hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

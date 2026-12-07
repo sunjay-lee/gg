@@ -1,0 +1,20 @@
+# Project-local installation made by scripts/install-project.mjs (machine paths).
+/.agents/plugins/agent-team/
+/.agents/plugins/agent-team-*/
+/.agents/.agent-team-uninstalled-*/
+
+# Historical local packages, release artifacts and machine-private state.
+/releases/
+/dist/
+/.aws/
+/.codex/
+/.agents/
+__pycache__/
+
+# Local review notes and archived acceptance conversations.
+/docs/archive/
+/docs/*-retrospective.md
+/docs/*-review.md
+/docs/team-collaboration-proposal.md
+/docs/implementation-plan.md
+/docs/slim-*-source-index.md

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>门店自提台</title>
+<link rel="stylesheet" href="board.css">
+<main><h1>门店自提台</h1><div id="orders"></div></main>
+<script src="stock.js"></script>
+<script>
+const orders = [
+  { id:'QD-17', name:'桌面收纳盒', requested:3, onHand:8, reserved:5, frozen:false },
+  { id:'QD-18', name:'替换滤芯', requested:5, onHand:7, reserved:4, frozen:false },
+  { id:'QD-19', name:'折叠提篮', requested:2, onHand:9, reserved:1, frozen:true },
+  { id:'QD-20', name:'防水标签', requested:1, onHand:5, reserved:2, frozen:false }
+];
+for (const order of orders) {
+  const decision = pickupDecision(order);
+  const row = document.createElement('article');
+  row.dataset.order = order.id;
+  const title = document.createElement('h2');
+  title.textContent = order.id + ' · ' + order.name;
+  const reason = document.createElement('p');
+  reason.className = 'reason';
+  reason.textContent = decision.reason;
+  const detail = document.createElement('details');
+  detail.innerHTML = '<summary>订单详情</summary>';
+  const counts = document.createElement('p');
+  counts.textContent = '需要 ' + order.requested + ' 件，在库 ' + order.onHand + ' 件，已预留 ' + order.reserved + ' 件。';
+  detail.append(counts);
+  row.append(title, reason, detail);
+  document.querySelector('#orders').append(row);
+}
+</script>
+</html>

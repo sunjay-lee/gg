@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
+<title>Codex 任务快照</title>
+<style>
+:root{font:14px/1.55 ui-sans-serif,system-ui,sans-serif;color:#25312e;background:#f3f5f0;--muted:#68736d;--line:#dce2da;--accent:#26745d}
+:root[data-theme="dark"]{color:#e2e9e3;background:#171c19;--muted:#a0aaa2;--line:#343d37;--accent:#7ac5a2}
+*{box-sizing:border-box}body{margin:0}main{padding:15px 14px;max-width:560px;margin:auto}header{border-bottom:1px solid var(--line);padding-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin:0;color:var(--muted);font-weight:650}.stamp{font-size:11px;color:var(--muted)}
+.card{padding:17px 0 4px}.eyebrow{font-size:11px;color:var(--accent);font-weight:650}.title{font-family:ui-serif,Georgia,serif;font-size:22px;line-height:1.25;margin:5px 0 8px;overflow-wrap:anywhere}.meta{font-size:12px;color:var(--muted)}.result{white-space:pre-wrap;overflow-wrap:anywhere;margin:15px 0 0;padding:11px 12px;border-left:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.empty{color:var(--muted);padding:18px 0 4px}.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+</style></head>
+<body><main><header><h1>Codex · 任务快照</h1><span class="stamp">一次性快照 · 非实时</span></header><section id="content" aria-live="polite" aria-atomic="true"><p class="empty">等待宿主提供已授权任务快照。</p></section></main>
+<script>
+const root=document.querySelector('#content'),limit=12000;
+function clean(v,max=2400,multiline=false){return typeof v==='string'&&v.trim().length&&v.length<=max&&!(multiline?/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/:/[\u0000-\u001f\u007f-\u009f]/).test(v)?v.trim():''}
+function node(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function show(raw,verified=false){
+ root.replaceChildren();
+ if(!raw||typeof raw!=='object'||Array.isArray(raw)){root.append(node('p','当前没有可显示的任务快照。','empty'));return}
+ if(raw.view==='welcome'){root.append(node('p','面板已打开，尚未收到本对话的任务结果。请在原主对话中请求展示该任务结果。','empty'));return}
+  const status=clean(raw.status,40),title=clean(raw.title,240),role=clean(raw.role,100),model=clean(raw.model,120);
+ const messages=[];let remaining=limit;
+ if(Array.isArray(raw.currentAssistantMessages))for(const item of raw.currentAssistantMessages.slice(-8)){
+  const text=clean(item,Math.min(remaining,limit),true);if(text){messages.push(text);remaining-=text.length;if(remaining<=0)break}
+ }
+ const card=document.createElement('div');card.className='card';
+ const names={running:'进行中（快照）',completed:'已完成',failed:'失败'};
+ card.append(node('div',names[status]||'任务快照','eyebrow'));
+ if(title)card.append(node('h2',title,'title'));
+  const details=[role,model].filter(Boolean).join(' · ');if(details)card.append(node('div',details,'meta'));
+  const goal=verified?clean(raw.goal,4000,true):'';
+  if(goal&&Array.from(goal).length<=1000){card.append(node('div',raw.goalTruncated===true?'本轮请求 · 内容已截断':'本轮请求','eyebrow'),node('p',goal,'result'))}
+  const captured=clean(raw.capturedAt,64);if(captured&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(captured)&&!Number.isNaN(Date.parse(captured)))card.append(node('div',`捕获于 ${captured}`,'meta'));
+ if(messages.length)for(const text of messages)card.append(node('p',text,'result'));
+ else card.append(node('p',status==='running'?'快照中尚无助手回复。':'此快照没有可显示的助手结果。','empty'));
+ root.append(card)
+}
+let id=0,pending=false,initialized=false;
+function rpc(method,params,requestId=++id){parent.postMessage({jsonrpc:'2.0',id:requestId,method,params},'*');return requestId}
+window.addEventListener('message',event=>{
+ if(event.source!==parent||!event.data||event.data.jsonrpc!=='2.0')return;
+ const m=event.data;
+  if(pending&&m.id===id){pending=false;if(m.error||!m.result||typeof m.result!=='object')return;if(m.result.hostContext?.theme)document.documentElement.dataset.theme=m.result.hostContext.theme;initialized=true;parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');return}
+  if(!initialized)return;
+  if(m.method==='ui/notifications/tool-input'){root.replaceChildren(node('p','正在等待宿主提供更新后的任务快照。','empty'));return}
+  if(m.method!=='ui/notifications/tool-result')return;
+ const params=m.params||{},meta=params._meta||params.result?._meta;
+ const scoped=meta?.['gg/taskSnapshot'];
+  show(scoped!==undefined?scoped:(params.structuredContent??params.result?.structuredContent),scoped!==undefined);
+});
+ pending=true;id=rpc('ui/initialize',{protocolVersion:'2026-01-26',appInfo:{name:'Codex Task Snapshot',version:'1.0.0'},appCapabilities:{}});
+</script></body></html>
