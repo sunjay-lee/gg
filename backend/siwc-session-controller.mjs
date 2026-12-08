@@ -99,7 +99,10 @@ export function createSiwcSessionController({
       if (!model || (options.effort !== undefined && !model.efforts?.includes(options.effort)) || !same(g,session))
         throw Error('Explorer model or account changed');
       const { explorerResponse } = await import('./explorer-app-server.mjs');
-      const data = await explorerResponse({ ...options, token: session.credentials.access_token });
+      const data = await explorerResponse({ ...options, onPreview: options.onPreview && (delta => {
+        if (!same(g, session)) throw Error('Explorer account changed');
+        options.onPreview(delta);
+      }), token: session.credentials.access_token });
       if (!same(g, session)) throw Error('Explorer account changed');
       return data;
     },

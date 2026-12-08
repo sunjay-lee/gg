@@ -486,6 +486,14 @@ async function run(args, continuing = false) {
       const { launchExplorer } = await import('../../backend/explorer-app-server.mjs');
       child = await launchExplorer({ controller: siwcController, registration, model: job.requestedModel,
         effort: job.requestedEffort, root,
+        onPreview: role === 'explorer' ? (delta, first) => {
+          if (job.status !== 'running') return;
+          const turn = job.retainedDialogue.turns.at(-1);
+          const previousText = first ? '' : turn.preview || '';
+          if (previousText.length >= 8192) return;
+          turn.preview = (previousText + delta).slice(0,8192);
+          save(job);
+        } : undefined,
         onLookup(name,result) {
           if (job.status !== 'running') return;
           if (name === 'verify_python' && result.tool === name) {
@@ -578,9 +586,13 @@ async function run(args, continuing = false) {
       }
       if (appExplorer && msg.method === 'model/rerouted') return finish('failed', 'Explorer model rerouted');
       if (msg.method === 'error') { save(job, `Codex error: ${msg.params?.error?.message || 'unknown'}`); if (!msg.params?.willRetry) finish('failed', 'Codex reported an error'); }
-      if (msg.method === 'item/agentMessage/delta') save(job, msg.params?.delta, msg.params?.itemId, true);
-      if (msg.method === 'item/completed' && msg.params?.item?.type === 'agentMessage') save(job, msg.params.item.text, msg.params.item.id, false, msg.params.item.phase);
-      if (msg.method === 'turn/completed') finish(msg.params?.turn?.status === 'completed' ? 'completed' : 'failed', `Turn ${msg.params?.turn?.status}: ${msg.params?.turn?.error?.message || ''}`);
+      const turn = job.retainedDialogue.turns.at(-1);
+      if (msg.method === 'item/agentMessage/delta' && turn.preview === undefined) save(job, msg.params?.delta, msg.params?.itemId, true);
+      if (msg.method === 'item/completed' && msg.params?.item?.type === 'agentMessage') {
+        delete turn.preview;
+        save(job, msg.params.item.text, msg.params.item.id, false, msg.params.item.phase);
+      }
+      if (msg.method === 'turn/completed') finish(msg.params?.turn?.status === 'completed' ? 'completed' : msg.params?.turn?.status === 'interrupted' ? 'cancelled' : 'failed', `Turn ${msg.params?.turn?.status}: ${msg.params?.turn?.error?.message || ''}`);
     } catch (e) { finish('failed', `Protocol failure: ${e.message}`); }
   });
   rpc('initialize', { clientInfo: { name: 'antigravity_agent_team', version: '0.1.0' } }, () => {

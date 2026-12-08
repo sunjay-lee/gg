@@ -1037,3 +1037,34 @@ test('repeated snapshots preserve list and detail nodes while opening the latest
   assert.equal(root.children[1], closed);
   assert.equal(closed.children[0].attributes['aria-expanded'], 'false');
 });
+
+test('detail distinguishes growing, interrupted and canonical text',()=>{
+ for(const state of ['running','cancelled','failed','completed']){
+  const s=setup(), done=state==='completed', partial='开头🌱', full=partial+'，结尾。';
+  const turn={goal:'核对',status:state,answers:done?[full]:[],...(done?{}:{preview:partial})};
+  send(s,{...sample,tasks:[{...sample.tasks[0],status:state,turns:[turn]}]});
+  const root=s.elements.get('#content');root.children[1].children[1].children[0].onclick();
+  assert.equal(root.textContent.split(partial).length,2);
+  if(done){assert.ok(root.textContent.includes(full));assert.doesNotMatch(root.textContent,/生成中|未完成/);}
+  else if(state==='running')assert.match(root.textContent,/生成中.*开头🌱/);
+  else {assert.match(root.textContent,/未完成.*开头🌱/);assert.ok(root.textContent.includes(state==='failed'?'失败':'已取消'));}
+ }
+});
+
+test('open detail grows in place across live snapshots and switches to one final answer',()=>{
+ const s=setup(), root=s.elements.get('#content');
+ function update(status, answers, preview) {
+  const raw={...sample,tasks:[{...sample.tasks[0],status,turns:[{goal:'复核',status,answers,preview}]}]};
+  s.event({_meta:{'gg/teamHistory':raw,'gg/activityLease':'same'}});
+ }
+ update('running',[],undefined);
+ root.children[1].children[1].children[0].onclick();
+ update('running',[],'第一行');
+ assert.match(root.textContent,/生成中第一行/);
+ update('running',[],'第一行\n第二行');
+ assert.match(root.textContent,/生成中第一行\n第二行/);
+ update('completed',['第一行\n第二行。'],undefined);
+ assert.equal(root.textContent.split('第一行').length,2);
+ assert.match(root.textContent,/第一行\n第二行。/);
+ assert.doesNotMatch(root.textContent,/生成中/);
+});

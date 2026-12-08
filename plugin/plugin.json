@@ -1,6 +1,6 @@
 {
   "name": "antigravity-agent-team",
-  "version": "0.3.0-alpha.13",
+  "version": "0.3.0-alpha.14",
   "displayName": "gg · Agent Team",
   "description": "在当前工作区由 Gemini 协调专家调查、实现和复核，查看任务进展与结果。",
   "logo": "assets/logo.svg"

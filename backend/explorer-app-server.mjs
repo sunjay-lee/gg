@@ -17,7 +17,7 @@ async function readBounded(stream, limit) {
   return Buffer.concat(chunks);
 }
 
-export async function explorerResponse({ token, request, model, effort, signal, navigation = false }) {
+export async function explorerResponse({ token, request, model, effort, signal, navigation = false, onPreview }) {
   if (request.model !== model || (effort !== undefined && request.reasoning?.effort !== effort)
       || !Array.isArray(request.input)) throw Error('Explorer selection mismatch');
   const payload = { model, input: request.input, instructions: request.instructions,
@@ -26,22 +26,47 @@ export async function explorerResponse({ token, request, model, effort, signal, 
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify(payload), signal, redirect: 'error' });
   if (!result.ok) throw Error('Explorer inference unavailable');
-  const data = await readBounded(result.body, 4_194_304);
-  let complete = false;
-  let output;
+  const chunks = [];
+  let size = 0, pending = '', complete = false, output;
+  const decoder = new TextDecoder('utf-8', {fatal:true});
+  const publicMessages = new Set();
   const permitted = item => ['message','reasoning'].includes(item.type) || (navigation &&
     item.type === 'function_call' && projectTools.some(t=>t.name===item.name));
-  // 完整校验后才交付给执行器，避免流式工具事件先于最终校验生效。
-  for (const line of data.toString('utf8').split('\n')) {
-    if (!line.startsWith('data:') || line.slice(5).trim() === '[DONE]') continue;
+  let batch = '', lastPreview = 0;
+  function flushPreview() {
+    if (batch && !signal?.aborted) onPreview(batch);
+    batch = '';
+    lastPreview = Date.now();
+  }
+  function consume(line) {
+    if (!line.startsWith('data:') || line.slice(5).trim() === '[DONE]') return;
     const event = JSON.parse(line.slice(5));
     if (event.item && !permitted(event.item)) throw Error('Unexpected Explorer output');
+    if (event.type === 'response.output_item.added' && event.item?.type === 'message' &&
+        event.item.role === 'assistant' && typeof event.item.id === 'string') publicMessages.add(event.item.id);
+    if (onPreview && event.type === 'response.output_text.delta' && publicMessages.has(event.item_id) && typeof event.delta === 'string') {
+      batch += event.delta;
+      if (Date.now() - lastPreview >= 200) flushPreview();
+    }
     if (event.type === 'response.completed') {
       complete = event.response?.status === 'completed' && event.response.model === model
         && event.response.output.every(permitted);
       output = event.response.output;
     }
   }
+  // 侧栏只预览公开消息。执行器仍须等到模型身份及整轮工具清单校验通过。
+  for await (const chunk of result.body) {
+    signal?.throwIfAborted();
+    size += chunk.length;
+    if (size > 4_194_304) throw Error('Explorer transport limit exceeded');
+    chunks.push(chunk);
+    const lines = (pending + decoder.decode(chunk,{stream:true})).split('\n');
+    pending = lines.pop();
+    for (const line of lines) consume(line);
+  }
+  consume(pending + decoder.decode());
+  flushPreview();
+  const data = Buffer.concat(chunks);
   if (!complete) throw Error('Explorer model or completion unconfirmed');
   return navigation ? {data,output} : data;
 }
@@ -53,7 +78,7 @@ export function explorerMounts(directory) {
     '--bind',directory,'/thread'];
 }
 
-export async function launchExplorer({ controller, registration, model, effort, directory, root, onLookup }) {
+export async function launchExplorer({ controller, registration, model, effort, directory, root, onLookup, onPreview }) {
   if (!registration || !model) throw Error('Authorized account and explicit Explorer model required');
   const key = randomUUID();
   const stop = new AbortController();
@@ -75,8 +100,12 @@ export async function launchExplorer({ controller, registration, model, effort, 
         const input = [...request.input];
         let data;
         while (!signal.aborted) {
+          let firstPreview = true;
           const round = await controller.explorerResponse(registration, {
-            request:{...request,input}, model, effort, signal, navigation:true,
+            request:{...request,input}, model, effort, signal, navigation:true, onPreview: onPreview && (delta => {
+              if (!signal.aborted) onPreview(delta, firstPreview);
+              firstPreview = false;
+            }),
           });
           const calls = round.output.filter(item=>item.type==='function_call');
           if (!calls.length) { data=round.data; break; }

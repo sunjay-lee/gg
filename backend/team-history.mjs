@@ -69,6 +69,7 @@ export async function collectTeamHistory(call) {
         }
         if (turn.goal.truncated || turn.assistantReply.truncated || turn.assistantReply.items.length > 64) incomplete = true;
         const projected = { answers,
+          ...(turn.preview && turn.status !== 'completed' ? {preview:text(turn.preview,8192)} : {}),
           ...(['running', 'completed', 'failed', 'cancelled'].includes(turn.status) ? { status: turn.status } : {}) };
         const separator = '\nSupervisor update:\n', cuts = turn.goalCuts;
         if (Array.isArray(cuts) && cuts.length && cuts.length <= 64 && cuts.every(cut => Array.isArray(cut) && cut.length === 2) && cuts.every(([offset, after], i) =>

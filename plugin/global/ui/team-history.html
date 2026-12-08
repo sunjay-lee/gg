@@ -621,8 +621,9 @@ function renderDetail(){
    if(i===turn.answers.length)break;
    if(turn.answers[i])message(speaker,turn.answers[i]);
   }
+  if(turn.preview)message(speaker+' · '+(turn.status==='running'?'生成中':'未完成'),turn.preview);
   if(turn.status==='failed'||turn.status==='cancelled')root.append(el('p',status(turn.status),'empty'));
-  if(turn.status==='running'&&!turn.answers.length)root.append(el('p','生成中 · 暂无输出','empty'));
+  if(turn.status==='running'&&!turn.answers.length&&!turn.preview)root.append(el('p','生成中 · 暂无输出','empty'));
  }
  if(!selected.turns.length)root.append(el('p','此任务没有保留的消息。','empty'));syncSpin();
 }
@@ -639,7 +640,8 @@ function parse(raw){
     const parts=!Object.hasOwn(turn,'updates')?goal.split('\nSupervisor update:\n'):[goal];
     const initial=parts.shift();
     if(parts.length>64)return null;
-    turns.push({goal:initial,answers,updates:parts.length?parts.map(text=>({after:0,text})):updates,phases,...(turn.status===undefined?{}:{status:turn.status})})}
+    if(turn.preview!==undefined&&text(turn.preview,8192)===null)return null;
+    turns.push({goal:initial,answers,...(turn.preview?{preview:turn.preview}:{}),updates:parts.length?parts.map(text=>({after:0,text})):updates,phases,...(turn.status===undefined?{}:{status:turn.status})})}
   const task={id:text(t.id,128),role:t.role,title:text(t.title,512),status:text(t.status,64),...(typeof t.model==='string'?{model:text(t.model,256)}:{}),...(typeof t.requestedModel==='string'?{requestedModel:text(t.requestedModel,256)}:{}),turns,truncated:t.truncated===true};
   if(task.title===null||task.status===null||new TextEncoder().encode(JSON.stringify(task)).length>32768)return null;
   tasks.push(task)

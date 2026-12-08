@@ -25,7 +25,7 @@
 
 ## 安装
 
-当前版本为 Linux Alpha 13（`0.3.0-alpha.13`）。
+当前版本为 Linux Alpha 14（`0.3.0-alpha.14`）。Explorer 的公开回复会在任务详情中逐段显示，完成后由最终正文替换预览。
 
 在 Linux x86_64 准备 Antigravity 桌面、Git 和 Node.js 24。GPT 调查还需本机 Codex App Server、Bubblewrap 和可用的用户命名空间；专家本地核验使用 Python 3 和 prlimit。在发布包目录运行以下命令。
 

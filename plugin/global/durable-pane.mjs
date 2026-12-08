@@ -31,6 +31,7 @@ function snapshot(receipt) {
         turns: t.turns.map(turn => {
           if (!Array.isArray(turn.answers) || turn.answers.length > 64) throw Error();
           return { goal: text(turn.goal, 8192), answers: turn.answers.map(a => text(a, 8192)),
+            ...(turn.preview ? {preview:text(turn.preview,8192)} : {}),
             ...(Array.isArray(turn.updates) && turn.updates.length <= 64 ? {updates: turn.updates.map(u => {
               if (!Number.isSafeInteger(u.after) || u.after < 0 || u.after > turn.answers.length) throw Error();
               return {after:u.after, text:text(u.text,8192)};
