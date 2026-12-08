@@ -9,7 +9,7 @@ export const globalFiles = [
   'plugin/global/ACCOUNT-STATUS.md',
   ...['dispatch-binding', 'conversation-dispatch', 'conversation-tool-dispatch', 'conversation-run-router', 'team-history', 'scoped-preset-editor', 'preset-owner-registry', 'team-template-store', 'chatgpt-login'].map(n => `backend/${n}.mjs`),
   ...['account-store', 'authorization', 'tokens', 'loopback', 'models', 'inference', 'session-controller', 'control-page'].map(n => `backend/siwc-${n}.mjs`),
-  'scripts/workspace-policy.mjs', 'backend/workspace-policy.mjs', 'backend/pending-team-config.mjs', 'backend/explorer-app-server.mjs', 'backend/explorer-project.mjs',
+  'scripts/workspace-policy.mjs', 'backend/workspace-policy.mjs', 'backend/pending-team-config.mjs', 'backend/explorer-app-server.mjs', 'backend/explorer-project.mjs', 'backend/project-command.mjs',
   ...['roles', 'presets', 'background-client', 'server', 'siwc-run'].map(n => `plugin/mcp/${n}.mjs`),
   ...['runtime', 'cli', 'lifecycle-probe', 'pane-replay', 'live-read', 'durable-pane', 'preset-control', 'model-catalog', 'account-status'].map(n => `plugin/global/${n}.mjs`),
 ];

@@ -17,7 +17,7 @@ async function readBounded(stream, limit) {
   return Buffer.concat(chunks);
 }
 
-export async function explorerResponse({ token, request, model, effort, signal, navigation = false, onPreview }) {
+export async function explorerResponse({ token, request, model, effort, signal, navigation = false, onPreview, discardPreview }) {
   if (request.model !== model || (effort !== undefined && request.reasoning?.effort !== effort)
       || !Array.isArray(request.input)) throw Error('Explorer selection mismatch');
   const payload = { model, input: request.input, instructions: request.instructions,
@@ -49,6 +49,7 @@ export async function explorerResponse({ token, request, model, effort, signal, 
       if (Date.now() - lastPreview >= 200) flushPreview();
     }
     if (event.type === 'response.completed') {
+      if(event.response?.model!==model){batch='';discardPreview?.();throw Error('Explorer model unconfirmed');}
       complete = event.response?.status === 'completed' && event.response.model === model
         && event.response.output.every(permitted);
       output = event.response.output;
@@ -78,7 +79,7 @@ export function explorerMounts(directory) {
     '--bind',directory,'/thread'];
 }
 
-export async function launchExplorer({ controller, registration, model, effort, directory, root, onLookup, onPreview }) {
+export async function launchExplorer({ controller, registration, model, effort, directory, root, onLookup, onPreview, discardPreview }) {
   if (!registration || !model) throw Error('Authorized account and explicit Explorer model required');
   const key = randomUUID();
   const stop = new AbortController();
@@ -102,7 +103,7 @@ export async function launchExplorer({ controller, registration, model, effort, 
         while (!signal.aborted) {
           let firstPreview = true;
           const round = await controller.explorerResponse(registration, {
-            request:{...request,input}, model, effort, signal, navigation:true, onPreview: onPreview && (delta => {
+            request:{...request,input}, model, effort, signal, navigation:true, discardPreview, onPreview: onPreview && (delta => {
               if (!signal.aborted) onPreview(delta, firstPreview);
               firstPreview = false;
             }),

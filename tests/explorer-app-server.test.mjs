@@ -42,7 +42,7 @@ for (const outcome of ['complete','cancel','invalid']) {
     let preview='';
     const first = Promise.withResolvers();
     const result = explorerResponse({token:'fixture',model:'fixture',request:{model:'fixture',input:[]},
-      signal:ac.signal,navigation:true,onPreview:part=>{preview+=part;first.resolve();}});
+      signal:ac.signal,navigation:true,discardPreview:()=>{preview='';},onPreview:part=>{preview+=part;first.resolve();}});
     source.enqueue(frame({type:'response.output_item.added',item:msg}));
     source.enqueue(frame({type:'response.reasoning_text.delta',item_id:'m',delta:'private'}));
     source.enqueue(frame({type:'response.output_text.delta',item_id:'other',delta:'wrong item'}));
@@ -61,6 +61,7 @@ for (const outcome of ['complete','cancel','invalid']) {
       assert.equal(preview,final.output[0].content[0].text);
     } else {
       await assert.rejects(result,outcome==='cancel'?{name:'AbortError'}:/unconfirmed/);
+      assert.equal(preview,outcome==='cancel'?'开头🌱':'');
     }
   });
 }

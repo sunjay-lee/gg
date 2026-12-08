@@ -79,3 +79,29 @@ test('SQL evidence stays on the same checkpoint, survives late reviews and canno
   assert.equal(git('show-ref'),refs);
   assert.equal(readFileSync(join(root,'report.sql'),'utf8'),'select 0');
 });
+
+for(const role of ['fixer','designer']){
+  test(role+' and its internal reviewer execute against the same candidate',async t=>{
+    const dir=mkdtempSync(join(tmpdir(),'gg-pinned-'));
+    t.after(()=>rmSync(dir,{recursive:true,force:true}));
+    const root=join(dir,'repo'),stateDir=join(dir,'state');mkdirSync(stateDir);
+    const git=(...args)=>execFileSync('git',['-C',root,...args]);
+    execFileSync('git',['init','-q',root]);
+    writeFileSync(join(root,'value'),'old');git('add','value');
+    git('-c','user.name=test','-c','user.email=test@local','commit','-qm','base');
+    const verifyCommand={command:'test "$(cat value)" = new && echo verified',files:['value']};
+    let reviews=0;
+    const controller={async run(model,input){
+      const proposal=model==='writer'?{edits:[{path:'value',content:'new'}],verifyCommand}:
+        (++reviews===1?{verifyCommand}:{verdict:'accept',findings:[]});
+      return {status:'completed',reportedModel:model,registrationId:'local',answer:JSON.stringify(proposal)};
+    }};
+    const result=await runScopedFixer({controller,jobId:randomUUID(),root,stateDir,role,model:'writer',reviewer:{provider:'codex',model:'review'},files:['value'],goal:'change value'});
+    const c=result.candidate;
+    assert.equal(c.review.verdict,'accept');
+    for(const receipt of [c.verification,c.review.verification]){
+      assert.equal(receipt.revision,c.commit);assert.equal(receipt.exitCode,0);assert.equal(receipt.stdout,'verified\n');
+    }
+    assert.equal(readFileSync(join(root,'value'),'utf8'),'old');
+  });
+}

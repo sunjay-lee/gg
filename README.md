@@ -25,9 +25,9 @@
 
 ## 安装
 
-当前版本为 Linux Alpha 14（`0.3.0-alpha.14`）。Explorer 的公开回复会在任务详情中逐段显示，完成后由最终正文替换预览。
+当前版本为 Linux Alpha 15（`0.3.0-alpha.15`）。主管可把目标与证据交给专家，由专家选择调查、实现和验证方法。调查任务可比较工作树、暂存区与 HEAD；作者和 Reviewer 均可在同一候选提交上运行测试。[桌面验收样例与结果](verification/alpha/host-evidence/README.md)
 
-在 Linux x86_64 准备 Antigravity 桌面、Git 和 Node.js 24。GPT 调查还需本机 Codex App Server、Bubblewrap 和可用的用户命名空间；专家本地核验使用 Python 3 和 prlimit。在发布包目录运行以下命令。
+在 Linux x86_64 准备 Antigravity 桌面、Git 和 Node.js 24。GPT 调查还需本机 Codex App Server、Bubblewrap 和可用的用户命名空间；工程命令使用本机 Node、Python 3、shell、Git 和 prlimit。在发布包目录运行以下命令。
 
 ```bash
 node scripts/install-global.mjs --home "$HOME" --plugin-account --experimental-team-history

@@ -182,7 +182,7 @@ test('normal scoped stdio entry retries a failed rework on the original candidat
   const root=join(dir,'repo'),state=join(dir,'state'),pkg=join(dir,'package'),backend=join(pkg,'backend');
   for(const path of [root,state,pkg,backend,join(pkg,'plugin'),join(dir,'subscription')])await mkdir(path,{mode:0o700});
   await cp(new URL('../plugin/mcp',import.meta.url),join(pkg,'plugin/mcp'),{recursive:true});
-  for(const name of ['scoped-fixer','fixer-verifications','explorer-project','review-packet','review-result','run-review','task-store']){
+  for(const name of ['scoped-fixer','fixer-verifications','explorer-project','project-command','workspace-policy','review-packet','review-result','run-review','task-store']){
     await cp(new URL('../backend/'+name+'.mjs',import.meta.url),join(backend,name+'.mjs'));
   }
   await writeFile(join(backend,'siwc-session-controller.mjs'), `

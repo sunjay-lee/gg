@@ -222,12 +222,13 @@ export function receipt(reply, name) {
   if (j.role === 'reviewer' && validReviewTarget(j.reviewTarget)) out.reviewTarget = j.reviewTarget;
   if ((name === 'team_status' || j.status !== 'running') && Array.isArray(j.currentAssistantMessages) && j.currentAssistantMessages.every(s => typeof s === 'string'))
     out.currentAssistantMessages = j.currentAssistantMessages.slice(-100).map(s => assistantText(s.slice(0, 8000)));
-  if (j.executor === 'explorer-app' && j.status === 'completed' && Array.isArray(j.verificationReceipts)) {
+  if (['explorer-app','siwc'].includes(j.executor) && j.status === 'completed' && Array.isArray(j.verificationReceipts)) {
     const turn = j.retainedDialogue?.turns?.at(-1)?.sequence;
-    const checks = j.verificationReceipts.filter(r => r?.turn === turn && r.tool === 'verify_python').slice(-4);
+    const checks = j.verificationReceipts.filter(r => r?.turn === turn && ['verify_python','project_command'].includes(r.tool)).slice(-4);
     if (checks.length) out.verification = checks.map(r => ({
       status:r.status,exitCode:r.exitCode,elapsedMs:r.elapsedMs,
-      files:r.inputs.map(input => input.path),stdout:assistantText(r.stdout.slice(0,2048)),
+      ...(r.tool==='project_command'?{view:r.view,revision:r.revision,command:assistantText(r.command.slice(0,1024))}:{}),
+      files:r.inputs.slice(0,32).map(input => input.path.slice(0,256)),stdout:assistantText(r.stdout.slice(0,2048)),
       ...(r.stderr ? {stderr:assistantText(r.stderr.slice(0,512))} : {}),
     }));
   }

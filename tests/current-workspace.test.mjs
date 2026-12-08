@@ -151,3 +151,19 @@ test('failed Git detection cannot enable plain-directory writes',t=>{
   writeFileSync(join(a,'.git'),'gitdir: /missing-directory');
   assert.throws(()=>workspaceKind(a),/Git/);
 });
+
+test('direct Node and shell plans export only declared results',async t=>{
+  const {a,stateDir}=setup(t);
+  writeFileSync(join(a,'value'),'7');
+  for(const [script,code] of [
+    ['check.mjs',"import fs from 'node:fs'; fs.writeFileSync('node-out',fs.readFileSync('value'));"],
+    ['check.sh','cat value > sh-out']]){
+    const output=script.endsWith('.sh')?'sh-out':'node-out';
+    const plan={inputs:['value'],outputs:[output],script,code,deliverScript:false};
+    const result=await runDirectWork({root:a,stateDir,model:'fixture',goal:'copy',signal:new AbortController().signal,
+      controller:{run:async()=>({status:'completed',answer:JSON.stringify(plan)})},notify:()=>{}});
+    assert.equal(JSON.parse(result.answer).exitCode,0);
+    assert.equal(readFileSync(join(a,output),'utf8'),'7');
+    assert.equal(existsSync(join(a,script)),false);
+  }
+});

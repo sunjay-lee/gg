@@ -93,6 +93,7 @@ function tool(name,description,properties,required=[]) {
   return {type:'function',name,description,parameters:{type:'object',properties,required,additionalProperties:false}};
 }
 export const projectTools = [
+  tool('project_command','Run offline sh, Node, Python or Git diff on read-only project text. /work is worktree or HEAD; /base holds the same selected paths from HEAD, /index from Git staging (stage 0). Use git diff --no-index /base /work (exit 1 means differences), $GG_REVISION for commit. /tmp is writable. Select files for large projects. For missing dependencies or outside access report action, reason and impact to the supervisor.',{command:string,files:{type:'array',items:string},view:{enum:['worktree','head'],type:'string'}},['command']),
   tool('verify_python','Run Python 3 without external network access. Selected project text files keep their relative paths in a read-only working directory. Project dependencies, other runtimes and browsers may be unavailable. Print evidence to stdout and inspect the exit status.',{files:{type:'array',items:string},code:string},['files','code']),
   tool('list_directory','List children of a project directory. Start at ".". Use returned offset for another page.',{path:string,offset:integer}),
   tool('search_text','Find literal text in project files under an optional directory. Results have paths and line numbers. Continue with nextFile.',{query:string,path:string,offset:integer},['query']),
@@ -152,6 +153,7 @@ export async function inspectProject(root,call,signal) {
     if (path !== '.' && !allowedProjectPath(path)) throw Error();
     const offset = args.offset ?? 0, line = args.line ?? 1;
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(line) || line < 1) throw Error();
+    if(call.name==='project_command')return (await import('./project-command.mjs')).projectCommand(root,args,{signal});
     const {paths,truncated} = await projectPaths(root,signal);
     if (call.name === 'verify_python') return await verifyPython(args,paths,file => bytesAt(root,file),signal);
     if (call.name === 'read_file') {
