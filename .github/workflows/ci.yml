@@ -17,7 +17,7 @@ jobs:
       - name: Check Linux test prerequisites
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y bubblewrap
+          sudo apt-get install -y bubblewrap cmake g++ make
           bwrap --unshare-all --ro-bind / / /usr/bin/true
           python3 -c 'import pty; import os; m,s=pty.openpty(); os.close(m); os.close(s)'
           node -e "require('node:sqlite')"
