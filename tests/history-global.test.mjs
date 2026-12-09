@@ -98,7 +98,7 @@ function rpcHarness(child) {
 }
 
 const historyInventory = ['team_run', 'team_status', 'team_continue', 'team_history',
-  'team_activity_read', 'team_preset_begin', 'team_preset_apply', 'team_model_catalog_read', 'team_account_status_read',
+  'team_history_maintenance', 'team_activity_read', 'team_preset_begin', 'team_preset_apply', 'team_model_catalog_read', 'team_account_status_read',
   'team_template_begin', 'team_template_apply', 'team_pending_config', 'team_template_catalog_read'];
 
 test('history arguments and metadata-only receipt are exact and bounded', () => {
@@ -197,6 +197,7 @@ createInterface({input:process.stdin}).on('line',async line=>{
   assert.ok(!JSON.stringify(enrollment.content).includes('mixed-team'));
   assert.ok(!JSON.stringify(manual.content).includes('mixed-team'));
   assert.equal(enrollment._meta['gg/presetEditor'],undefined);
+  const detail=async(job,_meta=opener._meta)=> (await call('tools/call',{name:'team_activity_read',arguments:{job_id:job},_meta})).result._meta['gg/historyPage'].rows;
   const restore={name:'team_activity_read',arguments:{restore:true},_meta:opener._meta};
   assert.deepEqual((await call('tools/call',restore)).result._meta['gg/teamHistory'],enrollment._meta['gg/teamHistory']);
   assert.equal((await call('tools/call',{...restore,_meta:{conversationId:'9da2ab42-5dcc-46a2-b788-53a1d46e69cb'}})).result.structuredContent.view,'welcome');
@@ -239,8 +240,8 @@ createInterface({input:process.stdin}).on('line',async line=>{
     assert.equal(polled._meta['gg/editorBinding'],undefined);
     const partial=polled._meta['gg/teamHistory'].tasks[0];
     assert.equal(partial.status,'running');
-    assert.equal(partial.turns[0].status,'running');
-    assert.deepEqual(partial.turns[0].answers,['Partial review']);
+    assert.deepEqual(partial.turns,[]);
+    assert.equal((await detail(partial.id)).at(-1).text,'Partial review');
     const sibling=(await call('tools/call',await signed('A','team_run',{
       role:'reviewer',title:'Independent review',goal:'Sibling review',files:[],
     }))).result.structuredContent;
@@ -248,9 +249,9 @@ createInterface({input:process.stdin}).on('line',async line=>{
     await new Promise(r=>setTimeout(r,1100));
     const separate=(await call('tools/call',{...input,_meta:firstRequest._meta})).result._meta['gg/teamHistory'].tasks;
     assert.equal(separate.length,2);
-    assert.deepEqual(separate.find(v=>v.id===sibling.id).turns[0].answers,['Reply Sibling review']);
+    assert.equal((await detail(sibling.id)).at(-1).text,'Reply Sibling review');
     assert.equal(separate.find(v=>v.id===partial.id).status,'running');
-    assert.deepEqual(separate.find(v=>v.id===partial.id).turns[0].answers,['Partial review']);
+    assert.equal((await detail(partial.id)).at(-1).text,'Partial review');
   } finally {writeFileSync(join(home,'release-turn'),'go')}
   const first=(await running).result;
   assert.equal(first.structuredContent.status,'completed',JSON.stringify(first));
@@ -288,8 +289,8 @@ createInterface({input:process.stdin}).on('line',async line=>{
   assert.ok(!JSON.stringify(history.content).includes('A-first-goal'));
   const bundle=history._meta['gg/teamHistory'];
   const task=bundle.tasks.find(v=>v.id===id);
-  assert.deepEqual(task.turns.map(v=>v.goal),['A-first-goal','A-second-goal']);
-  assert.deepEqual(task.turns.map(v=>v.answers),[['Reply A-first-goal'],['Reply A-second-goal']]);
+  assert.deepEqual(task.turns,[]);
+  assert.deepEqual((await detail(id)).map(r=>r.text),['A-first-goal','Reply A-first-goal','A-second-goal','Reply A-second-goal']);
   assert.ok((await call('tools/call',historyRequest)).error);
   const emptyB=(await call('tools/call',await signed('B','team_history',{}))).result;
   assert.deepEqual(emptyB._meta['gg/teamHistory'].tasks,[]);
@@ -298,7 +299,8 @@ createInterface({input:process.stdin}).on('line',async line=>{
   assert.equal(b.structuredContent.status,'completed');
   const historyB=(await call('tools/call',await signed('B','team_history',{}))).result._meta['gg/teamHistory'];
   assert.equal(historyB.tasks.length,1);
-  assert.equal(historyB.tasks[0].turns[0].goal,'B-only-goal');
+  assert.equal((await detail(b.structuredContent.id,{conversationId:'9da2ab42-5dcc-46a2-b788-53a1d46e69cb'}))[0].text,'B-only-goal');
+  assert.ok((await call('tools/call',{name:'team_activity_read',arguments:{job_id:b.structuredContent.id},_meta:opener._meta})).error);
   const againAMeta=(await call('tools/call',await signed('A','team_history',{}))).result._meta;
   const againA=againAMeta['gg/teamHistory'];
   const installedConfig=readConfig(spec.args.at(-1));
@@ -313,6 +315,21 @@ createInterface({input:process.stdin}).on('line',async line=>{
     if(expected===againA)assert.equal(reopened._meta['gg/activityLease'],againAMeta['gg/activityLease']);
   }
   assert.deepEqual((await call('tools/call',{name:'team_history',arguments:{toolSummary:'Open'}})).result,manual);
+  const maintain = args => call('tools/call',{name:'team_history_maintenance',arguments:args,_meta:opener._meta});
+  const scan=(await maintain({action:'global'})).result._meta['gg/historyMaintenance'];
+  assert.equal(scan.count,0);
+  const plan=(await maintain({action:'preview'})).result._meta['gg/historyMaintenance'];
+  assert.equal(plan.count,2);
+  const cleaned=(await maintain({action:'confirm',confirm:true,token:plan.token})).result._meta['gg/historyMaintenance'];
+  assert.equal(cleaned.removed,2);
+  const fresh=(await call('tools/call',await signed('A','team_history',{}))).result._meta['gg/teamHistory'];
+  assert.equal(fresh.preset,againA.preset);
+  assert.deepEqual(fresh.tasks,[]);
+  assert.ok((await call('tools/call',await signed('A','team_status',{job_id:id}))).error);
+  const resumedB=(await call('tools/call',await signed('B','team_continue',{
+    job_id:b.structuredContent.id,role:'reviewer',goal:'Continue B after A cleanup',files:[]
+  }))).result.structuredContent;
+  assert.equal(resumedB.status,'completed');assert.equal(resumedB.id,b.structuredContent.id);
   const exited=new Promise(r=>child.once('exit',r));child.stdin.end();assert.equal(await exited,0,stderr);
   // A new MCP process has no live leases. Reopening is an empty host call,
   // not a new dispatch, a prompt, or a read through the old process.
@@ -320,7 +337,7 @@ createInterface({input:process.stdin}).on('line',async line=>{
   const replies=createInterface({input:restarted.stdout});
   t.after(()=>{if(restarted.exitCode===null)restarted.kill('SIGTERM')});
   for(const [i,owner,expected] of [
-    [1,'01be0ab5-ac5d-441a-91c1-5db373dc7d63',againA],
+    [1,'01be0ab5-ac5d-441a-91c1-5db373dc7d63',fresh],
     [2,'9da2ab42-5dcc-46a2-b788-53a1d46e69cb',historyB],
     [3,'0c026853-6547-4534-8139-63c5df787575',null],
   ]){
@@ -336,6 +353,19 @@ createInterface({input:process.stdin}).on('line',async line=>{
       name:'team_preset_begin',arguments:{action:'edit'},_meta:{conversationId:owner}}})+'\n');
     assert.ok((await denied).error);
   }
+  // 新进程没有轮询令牌；使用已验证的持久归属直接清理 B，再从同一面板回读。
+  const coldCall=async (id,name,args,owner)=>{
+    const line=new Promise(resolve=>replies.once('line',resolve));
+    restarted.stdin.write(JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',
+      params:{name,arguments:args,_meta:{conversationId:owner}}})+'\n');
+    return JSON.parse(await line);
+  };
+  const ownerB='9da2ab42-5dcc-46a2-b788-53a1d46e69cb';
+  const coldPreview=(await coldCall(210,'team_history_maintenance',{action:'preview'},ownerB)).result._meta['gg/historyMaintenance'];
+  assert.equal(coldPreview.count,1);
+  assert.ok((await coldCall(211,'team_history_maintenance',{action:'confirm',confirm:true,token:coldPreview.token},opener._meta.conversationId)).error);
+  assert.equal((await coldCall(212,'team_history_maintenance',{action:'confirm',confirm:true,token:coldPreview.token},ownerB)).result._meta['gg/historyMaintenance'].removed,1);
+  assert.deepEqual((await coldCall(213,'team_history',{},ownerB)).result._meta['gg/teamHistory'].tasks,[]);
   const end=new Promise(r=>restarted.once('exit',r));restarted.stdin.end();assert.equal(await end,0);
 });
 

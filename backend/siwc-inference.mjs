@@ -3,6 +3,8 @@
  * the selected account's freshly loaded SIWC catalog and subscription token.
  * No history, thread identity, tools, retries, or fallback are inferred.
  */
+import { inferenceFetch } from './inference-transport.mjs';
+import { reportActivity } from '../plugin/mcp/task-activity.mjs';
 const ENDPOINT = 'https://api.openai.com/v1/responses';
 const usageCodes = new Set([
   'subscription_sharing_usage_limit_exceeded',
@@ -10,8 +12,8 @@ const usageCodes = new Set([
 ]);
 
 export async function runSiwcInference({
-  accessToken, catalog, selectedSlug, input, effort, signal, fetchImpl = globalThis.fetch,
-  timeoutMs = 60_000, maxResponseBytes = 4_194_304,
+  accessToken, catalog, selectedSlug, input, effort, signal, fetchImpl = inferenceFetch,
+  timeoutMs, maxResponseBytes = 4_194_304,
 } = {}) {
   const requestedModel = typeof selectedSlug === 'string' ? selectedSlug : null;
   const fail = (status, reason) => ({ status, reason, requestedModel, reportedModel: null, answer: null });
@@ -31,8 +33,7 @@ export async function runSiwcInference({
       || Buffer.byteLength(input, 'utf8') > 65_536 || input.includes('\0')) {
     return fail('error', 'invalid_input');
   }
-  if (typeof fetchImpl !== 'function' || !Number.isInteger(timeoutMs)
-      || timeoutMs < 1 || timeoutMs > 120_000 || !Number.isInteger(maxResponseBytes)
+  if (typeof fetchImpl !== 'function' || (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000)) || !Number.isInteger(maxResponseBytes)
       || maxResponseBytes < 1 || maxResponseBytes > 8_388_608) {
     return fail('error', 'invalid_configuration');
   }
@@ -40,7 +41,7 @@ export async function runSiwcInference({
   let timer;
   let reader;
   const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => { controller.abort(); reject(new Error()); }, timeoutMs);
+    if (timeoutMs !== undefined) timer = setTimeout(() => { controller.abort(); reject(new Error()); }, timeoutMs);
   });
   try {
     return await Promise.race([deadline, (async () => {
@@ -78,6 +79,7 @@ export async function runSiwcInference({
         if (!data || data === '[DONE]') return;
         const value = JSON.parse(data);
         if (!value || typeof value.type !== 'string') throw new Error();
+        if (typeof value.delta === 'string' && value.delta && value.type.endsWith('.delta')) reportActivity('模型正在返回内容');
         if (value.type === 'response.failed' || value.type === 'error') {
           const code = value.response?.error?.code ?? value.code ?? value.error?.code;
           terminalFailure = fail('failed', usageCodes.has(code) ? code : 'response_failed');

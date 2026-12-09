@@ -25,7 +25,7 @@ function snapshot(receipt) {
       ...(['inherit', 'flash', 'pro'].includes(r.tier) ? { tier: r.tier } : {}) })),
     tasks: b.tasks.map(t => {
       if (!uuid.test(t.id) || !Array.isArray(t.turns) || t.turns.length > 32) throw Error();
-      return { id: t.id, role: text(t.role, 128), title: text(t.title, 512), status: text(t.status, 64),
+      return { ...(t.paged===true?{paged:true,revision:text(t.revision,64)}:{}),id: t.id, role: text(t.role, 128), title: text(t.title, 512), status: text(t.status, 64),
         ...(typeof t.model === 'string' ? { model: text(t.model, 256) } : {}),
         ...(typeof t.requestedModel === 'string' ? { requestedModel: text(t.requestedModel, 256) } : {}),
         turns: t.turns.map(turn => {
@@ -118,6 +118,45 @@ export function createDurablePane({ directory, roots, rootAllowed, key, now = Da
     // Explicit maintenance: bounded by load's byte/binding limits, serialized
     // with writers, and never removes identity or ambiguity evidence.
     // Returns the number removed (zero does not rewrite), or undefined on failure.
+    historyRoot(meta, registeredRoot) {
+      const s=scope(meta);
+      if (!s) return;
+      return transaction(state=>{
+        const record=state.bindings[s.owner];
+        if (record && (record.blocked || record.binding!==s.binding ||
+            registeredRoot && record.root!==registeredRoot)) return;
+        const root=record?.root ?? registeredRoot;
+        if (root && canonical(root)) return root;
+      });
+    },
+    clearBatch(remove) {
+      return transaction(state=>{
+        const removed=new Set();
+        const result=remove(id=>removed.add(id));
+        if(removed.size)for(const record of Object.values(state.bindings)){
+          record.sequence=++state.clock;
+          const history=record.receipt?._meta?.['gg/teamHistory'];
+          if(history)history.tasks=history.tasks.filter(task=>!removed.has(task.id));
+        }
+        return result;
+      },Boolean);
+    },
+    clearHistory(meta,root,remove) {
+      const s=scope(meta);
+      if (!s) return;
+      return transaction(state=>{
+        const record=state.bindings[s.owner];
+        if (!canonical(root) || record && (record.binding!==s.binding || record.root!==root || record.blocked)) return;
+        if (!record && Object.keys(state.bindings).length>=maxBindings) return;
+        const removedIds=new Set();
+        const result=remove(id=>removedIds.add(id));
+        const binding=record ?? (state.bindings[s.owner]={root,binding:s.binding});
+        binding.sequence=++state.clock;
+        const history=binding.receipt?._meta?.['gg/teamHistory'];
+        if (history) history.tasks=history.tasks.filter(task=>!removedIds.has(task.id));
+        return result;
+      }, Boolean);
+    },
     sweep() {
       return transaction(state => {
         const time = now();

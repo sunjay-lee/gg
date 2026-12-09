@@ -10,6 +10,12 @@ import { createDurablePane } from './durable-pane.mjs';
 import { createPresetControl, presetBeginTool, presetApplyTool, templateBeginTool, templateApplyTool, pendingConfigTool } from './preset-control.mjs';
 import { readModelCatalog, modelCatalogTool } from './model-catalog.mjs';
 import { readAccountStatus, accountStatusTool, externalLoginInstructions, accountCommands } from './account-status.mjs';
+const maintenanceTool = {
+  name:'team_history_maintenance',description:'Manage history and inactivity reminders in the team pane.',
+  inputSchema:{type:'object',required:['action'],additionalProperties:false,properties:{
+    action:{enum:['preview','confirm','global','globalConfirm','clearCache','openCache','settings','save']},token:{type:'string'},minutes:{type:'integer'},unmatched:{type:'boolean'},cache:{type:'boolean'},confirm:{type:'boolean'}}},
+  _meta:{ui:{visibility:['app']}}
+};
 const limit = 65536;
 async function* lines(input) {
   let buffer = '';
@@ -77,8 +83,9 @@ try {
         if (name==='team_external') {
           const fields={stamp,proof:args.proof};
           const action={read:'读取',create:'新建',replace:'覆盖'}[args.operation];
-          out={decision:'force_ask',reason:action+'工作区外文件 '+args.path+'。用途：'+args.reason,
-            permissionOverrides:[(args.operation==='read'?'read_file':'write_file')+'('+args.path+')'],
+          const resource={https_get:'联网读取公开文本 ',usb_inventory:'只读查看 USB 清单与串口映射 '}[args.operation];
+          out={decision:'force_ask',reason:(resource?resource:action+'工作区外文件 ')+args.path+'。用途：'+args.reason,
+            ...(resource?{}:{permissionOverrides:[(args.operation==='read'?'read_file':'write_file')+'('+args.path+')']}),
             overwrite:wrapped ? {Arguments:{...inputArgs,...fields}} : fields};
         }
       }
@@ -135,7 +142,7 @@ try {
     durable?.sweep();
     const sweepTimer = durable && setInterval(() => durable.sweep(), 60 * 60 * 1000).unref();
 
-    let ownerRegistry;
+    let ownerRegistry, cleanup;
     if (c.experimentalTeamHistory && (c.currentWorkspace || c.projects.length > 1)) {
       ownerRegistry = (await import('../../backend/preset-owner-registry.mjs')).createPresetOwnerRegistry({
         stateDir: c.stateDir, key: c.dispatchConfig.key, currentWorkspace:c.currentWorkspace, projects: c.projects });
@@ -208,18 +215,58 @@ try {
           }
           if (m.method === 'initialize') result = { protocolVersion: '2024-11-05', capabilities: { tools: {}, ...(resourcesEnabled ? { resources: {} } : {}) }, serverInfo: { name: 'agent-team-global', version: '1.0.0' } };
           else if (m.method === 'ping') result = {};
-           else if (m.method === 'tools/list') result = { tools: [...paneTools(c.experimentalTaskPane), ...(external ? [external.externalTool] : []), ...(c.experimentalTeamHistory ? [historyTool, activityTool, presetBeginTool, presetApplyTool, modelCatalogTool, accountStatusTool, templateBeginTool, templateApplyTool, pendingConfigTool, templateCatalogReadTool] : []), ...(pluginConnect ? [explorerWaitTool, explorerCancelTool, pluginConnectTool] : [])] };
+           else if (m.method === 'tools/list') result = { tools: [...paneTools(c.experimentalTaskPane), ...(external ? [external.externalTool] : []), ...(c.experimentalTeamHistory ? [historyTool, maintenanceTool, activityTool, presetBeginTool, presetApplyTool, modelCatalogTool, accountStatusTool, templateBeginTool, templateApplyTool, pendingConfigTool, templateCatalogReadTool] : []), ...(pluginConnect ? [explorerWaitTool, explorerCancelTool, pluginConnectTool] : [])] };
           else if (m.method === 'resources/list' && resourcesEnabled) result = { resources: [{ uri: resourceUri, name: c.experimentalTeamHistory ? 'Team history' : 'Task snapshot', mimeType: 'text/html;profile=mcp-app' }] };
           else if (m.method === 'resources/read' && resourcesEnabled) {
             if (m.params?.uri !== resourceUri) throw Error();
             const text = readFileSync(new URL(c.experimentalTeamHistory ? './ui/team-history.html' : './ui/task-snapshot.html', import.meta.url), 'utf8');
             // Packaged static UI only. Keep the separate inbound RPC limit unchanged.
-            if (Buffer.byteLength(text) > (c.experimentalTeamHistory ? 128 * 1024 : 65536)) throw Error();
+            if (Buffer.byteLength(text) > (c.experimentalTeamHistory ? 144 * 1024 : 65536)) throw Error();
             result = { contents: [{ uri: resourceUri, mimeType: 'text/html;profile=mcp-app', text }] };
           }
           else if (m.method === 'tools/call') {
             if (!m.params || Object.keys(m.params).some(k => !['name','arguments','_meta'].includes(k))) throw Error();
              const name = m.params.name;
+             if (presets && name === maintenanceTool.name) {
+               const {createHistoryCleanup} = await import('./history-cleanup.mjs');
+               const {waitMinutes,setWaitMinutes} = await import('../mcp/task-activity.mjs');
+               const args=m.params.arguments, meta=m.params._meta;
+               const keys=Object.keys(args || {}).filter(k=>k!=='toolSummary').sort().join(',');
+               let data;
+               if (args.action==='settings' && keys==='action') data={minutes:waitMinutes(c.stateDir)};
+               else if (args.action==='save' && keys==='action,minutes') {
+                 setWaitMinutes(c.stateDir,args.minutes); data={minutes:args.minutes};
+               } else {
+                 const owner=identity(meta)?.owner;
+                 const enrolled=owner && ownerRegistry?.resolve(owner);
+                 const root=owner && (!c.currentWorkspace || enrolled) && durable.historyRoot(meta,enrolled?.project);
+                 if (!root && !(owner && ['global','globalConfirm'].includes(args.action))) {
+                   send({jsonrpc:'2.0',id,result:{content:[],_meta:{'gg/historyMaintenance':{issue:'unbound'}}}});return;
+                 }
+                 const scope={root:['global','globalConfirm'].includes(args.action)?null:root,conversationId:owner};
+                 cleanup ??= createHistoryCleanup(c.stateDir);
+                 const {homedir}=await import('node:os');
+                 const desktop=join(homedir(),'.gemini/antigravity/conversations');
+                 if(args.action==='clearCache' && keys==='action,confirm' && args.confirm===true){
+                   const {clearProjectCache}=await import('../../backend/engineering-cache.mjs');
+                   data=clearProjectCache(c.stateDir,root);
+                 }else if(args.action==='openCache' && keys==='action'){
+                   const {projectCache}=await import('../mcp/project-scratch.mjs');
+                   const path=projectCache(root);
+                   const {execFile}=await import('node:child_process');
+                   data=await new Promise(resolve=>execFile('/usr/bin/xdg-open',[path],{timeout:5000},error=>resolve({path,opened:!error})));
+                 }else if ((args.action==='preview'||args.action==='global') && (keys==='action'||args.action==='global' && keys==='action,unmatched' && typeof args.unmatched==='boolean')){
+                   data=cleanup.preview(scope,{includeCandidates:true,...(args.action==='global'?{desktop,includeUnmatched:args.unmatched===true}:{})});
+                 }else if (['confirm','globalConfirm'].includes(args.action) && ['action,confirm,token','action,cache,confirm,token'].includes(keys) && args.confirm===true && (args.cache===undefined || typeof args.cache==='boolean')) {
+                   const global=args.action==='globalConfirm';
+                   const remove=onRemoved=>cleanup.confirm(scope,args.token,onRemoved,{cache:args.cache===true,...(global?{desktop}:{})});
+                   data=global?durable.clearBatch(remove):durable.clearHistory(meta,scope.root,remove);
+                   if (!data) throw Error('请重新读取本对话并预览');
+                   replay.forget(scope.conversationId);
+                 } else throw Error('Invalid history action');
+               }
+               send({jsonrpc:'2.0',id,result:{content:[],_meta:{'gg/historyMaintenance':data}}});return;
+             }
              if (presets && name === templateCatalogReadTool.name) {
                cleanHistoryArgs(m.params.arguments);
                send({ jsonrpc: '2.0', id, result: { content: [], _meta: templateCatalogMeta(presets, m.params?._meta) } }); return;
@@ -278,6 +325,17 @@ try {
                result = presets.begin(m.params.arguments, m.params._meta);
               send({ jsonrpc: '2.0', id, result }); return;
             }
+            if(live && name==='team_activity_read' && Object.hasOwn(m.params.arguments||{},'job_id')){
+              const args=m.params.arguments,meta=m.params._meta;
+              if(Object.keys(args).some(k=>!['job_id','before'].includes(k)))throw Error();
+              const listed=durable.replay(meta)?._meta?.['gg/teamHistory']?.tasks.some(task=>task.id===args.job_id);
+              const root=listed && durable.historyRoot(meta);
+              if(!root)throw Error();
+              const {scopedHistoryJob}=await import('./history-cleanup.mjs');
+              const {historyPage}=await import('./history-page.mjs');
+              const job=scopedHistoryJob(c.stateDir,args.job_id,root,identity(meta).owner);
+              send({jsonrpc:'2.0',id,result:{content:[],_meta:{'gg/historyPage':historyPage(job,args.before)}}});return;
+            }
             const restore = live && name === 'team_activity_read' && m.params.arguments?.restore === true && Object.keys(m.params.arguments).length===1;
             if (live && name === 'team_activity_read' && !restore) {
               const ticket = durable?.begin();
@@ -296,6 +354,11 @@ try {
                 ...manualResult._meta, ...templateCatalogMeta(presets, m.params?._meta),
               } };
               if ((restore || name === 'team_history') && manualResult._meta?.['gg/teamHistory']) {
+                const history=manualResult._meta['gg/teamHistory'];
+                // 旧快照可能只含最早几轮；沿用已验证的任务名单，从原记录读取详情。
+                if(history.tasks.some(task=>!task.paged))manualResult={...manualResult,_meta:{...manualResult._meta,'gg/teamHistory':{
+                  ...history,tasks:history.tasks.map(task=>task.paged?task:{...task,turns:[],paged:true,revision:history.capturedAt})
+                }}};
                 const lease = live?.existing(m.params._meta, {restore:true});
                 if (lease) manualResult = { ...manualResult, _meta: { ...manualResult._meta, 'gg/activityLease': lease } };
               }

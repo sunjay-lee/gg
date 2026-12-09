@@ -1,3 +1,7 @@
+import {get} from 'node:https';
+import {lookup} from 'node:dns/promises';
+import {BlockList} from 'node:net';
+import {readdir,realpath} from 'node:fs/promises';
 // 只有宿主钩子签发、原生审批通过后的调用才能访问工作区外的数据。
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -11,21 +15,66 @@ const dataFile = path => allowedProjectPath(path) && /\.(?:csv|tsv|json|txt|md)$
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const str={type:'string'};
 export const externalTool={
-  name:'team_external',description:'Request native permission for one external data file for an existing job. read: send exact data to the same job with team_continue. create/replace: export a completed direct job artifact. Stop on denial.',
+  name:'team_external',description:'One native approval per job/turn and resource. https_get: exact public HTTPS URL in path. usb_inventory: path /sys/bus/usb/devices, read-only IDs and tty names. External data files: read: send exact data to the same job with team_continue. create/replace: export a completed direct job artifact. Stop on denial.',
   inputSchema:{type:'object',required:['job_id','turn','operation','path','reason'],additionalProperties:false,
-    properties:{job_id:str,turn:{type:'integer',minimum:1},operation:{enum:['read','create','replace']},path:str,reason:str,source:str,proof:str,stamp:str}},
+    properties:{job_id:str,turn:{type:'integer',minimum:1},operation:{enum:['read','create','replace','https_get','usb_inventory']},path:str,reason:str,source:str,proof:str,stamp:str}},
 };
 export function externalArgs(raw,stamped=false) {
   if (!raw || Object.keys(raw).some(k=>!['job_id','turn','operation','path','reason','source','toolSummary',...(stamped?['proof','stamp']:[])].includes(k))) throw Error('Invalid external file arguments');
   const {toolSummary,...args}=raw;
-  if (args.operation === 'read' && args.source !== undefined) throw Error('读取无需 source；请移除该字段。');
+  if (['read','https_get','usb_inventory'].includes(args.operation) && args.source !== undefined) throw Error('读取无需 source；请移除该字段。');
   if (['create','replace'].includes(args.operation) && (typeof args.source !== 'string' || args.source.includes('/') || !dataFile(args.source))) throw Error('导出需要 source，填写本轮交付的工作区文件名。');
   if (!uuid.test(args.job_id) || !Number.isSafeInteger(args.turn) || args.turn<1 ||
-      !['read','create','replace'].includes(args.operation) || typeof args.path!=='string' ||
-      (/[()*?,\[\]{}]/.test(args.path)) || !isAbsolute(args.path) || resolve(args.path)!==args.path || !dataFile(args.path.slice(1)) ||
+      !externalTool.inputSchema.properties.operation.enum.includes(args.operation) || typeof args.path!=='string' ||
+      !validTarget(args.operation,args.path) ||
       typeof args.reason!=='string' || !args.reason.trim() || args.reason.length>240 || /[\p{C}]/u.test(args.reason+args.path) ||
       (stamped && (typeof args.stamp!=='string'||typeof args.proof!=='string'))) throw Error('需要普通数据文件的规范绝对路径、原任务及用途。');
   return args;
+}
+function validTarget(operation,path){
+  if(operation==='usb_inventory')return path==='/sys/bus/usb/devices';
+  if(operation==='https_get'){
+    const u=new URL(path);
+    return u.protocol==='https:' && u.href===path && !u.port && !u.username && !u.password &&
+      !u.hash && !u.search && path.length<=2048 && /^[a-z0-9.-]+\.[a-z]{2,}$/.test(u.hostname);
+  }
+  return !/[()*?,\[\]{}]/.test(path) && isAbsolute(path) && resolve(path)===path && dataFile(path.slice(1));
+}
+// 审批前不解析域名。只连接审批后解析并核验的单个公网地址，不跟随重定向、不带登录态。
+async function publicText(path){
+  const url=new URL(path);
+  const blocked=new BlockList();
+  for(const range of ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16',
+    '172.16.0.0/12','192.0.0.0/24','192.0.2.0/24','192.88.99.0/24','192.168.0.0/16',
+    '198.18.0.0/15','198.51.100.0/24','203.0.113.0/24','224.0.0.0/3']){
+    const [ip,bits]=range.split('/');blocked.addSubnet(ip,Number(bits));
+  }
+  const {address}=await lookup(url.hostname,{family:4});
+  if(blocked.check(address))throw Error('仅支持公网 HTTPS 文本。');
+  const res=await new Promise((ok,fail)=>get(url,{agent:false,signal:AbortSignal.timeout(30000),
+    family:4,lookup:(_host,_opts,done)=>done(null,address,4)},ok).on('error',fail));
+  try{
+    if(res.statusCode!==200||! /^(text\/|application\/(json|xml|javascript))/i.test(res.headers['content-type']??''))throw Error('未取得可用文本，禁止自动跳转。');
+    const chunks=[];let size=0;
+    for await(const chunk of res){if((size+=chunk.length)>48000)throw Error('响应超出文本限制。');chunks.push(chunk);}
+    return new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks));
+  }finally{res.destroy();}
+}
+async function usbInventory(path){
+  const devices=[];
+  for(const name of await readdir(path)){
+    if(!/^\d+-[\d.]+$/.test(name))continue;
+    const node=join(path,name);
+    const read=key=>readFile(join(node,key),'utf8').then(s=>s.trim()).catch(()=>'');
+    const [vendor,product,bus,device]=await Promise.all(['idVendor','idProduct','busnum','devnum'].map(read));
+    if(vendor&&product)devices.push({name,bus,device,vendor,product});
+  }
+  const tty=[];
+  for(const name of await readdir('/sys/class/tty')){
+    const device=await realpath(join('/sys/class/tty',name,'device')).catch(()=>'');
+    if(device.includes('/usb'))tty.push({name,device});
+  }
+  return JSON.stringify({devices,tty});
 }
 async function pinnedDirectory(path) {
   const flags=constants.O_DIRECTORY|constants.O_NOFOLLOW;
@@ -63,8 +112,20 @@ async function atTarget(scope,args,action) {
   const parent=await pinnedDirectory(dirname(args.path));
   try {return await action(await inspect(scope,args,parent),parent);}finally{await parent.close();}
 }
-export const prepareExternal=(scope,args)=>atTarget(scope,args,info=>info.proof);
+async function resourceProof({stateDir,root,conversationId},args){
+  const job=JSON.parse(await readFile(join(stateDir,args.job_id+'.json'),'utf8'));
+  if(job.project!==root||job.id!==args.job_id||job.conversationScope!==digest('agent-team/conversation/v1\0'+conversationId)||
+    job.retainedDialogue?.turns?.at(-1)?.sequence!==args.turn||job.status!=='completed')throw Error('任务身份或状态已改变。');
+  return digest(JSON.stringify([job.id,args.turn,args.operation,args.path,job.updatedAt]));
+}
+const resource=args=>['https_get','usb_inventory'].includes(args.operation);
+export const prepareExternal=(scope,args)=>resource(args)?resourceProof(scope,args):atTarget(scope,args,info=>info.proof);
 export async function performExternal(scope,args){
+  if(resource(args)){
+    if(!validTarget(args.operation,args.path)||await resourceProof(scope,args)!==args.proof)throw Error('授权目标或任务已变化。');
+    const text=await (args.operation==='https_get'?publicText:usbInventory)(args.path);
+    return {job_id:args.job_id,turn:args.turn,path:args.path,text,sha256:digest(text)};
+  }
   const perform=()=>atTarget(scope,args,async(info,parent)=>{
     if(info.proof!==args.proof)throw Error('等待授权期间目标或原任务已改变。');
     if(args.operation==='read'){

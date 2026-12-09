@@ -78,8 +78,12 @@ async function main() {
   try {
     const ref = { project, id: options['--task'] };
     const task = store.getTask(ref);
-    const preview = store.getPreview(ref);
+    let preview = store.getPreview(ref);
     if (!preview || preview.commit !== options['--sha']) throw new Error('candidate absent or SHA mismatch');
+    if(preview.diff.startsWith('gg-diff-sha256:')){
+      const {confirmedDiff}=await import('../backend/engineering-fixer.mjs');
+      preview={...preview,diff:await confirmedDiff(project,task)};
+    }
     if (checking) {
       const check=await recordCheck(store.db,{project,task:ref.id,sha:preview.commit,worktree:options['--worktree'],label:options['--check'],skip:options['--skip'],command});
       process.stdout.write(safe(JSON.stringify(check))+'\n');

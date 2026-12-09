@@ -1,3 +1,4 @@
+import {hostEnvironment} from './host-command.mjs';
 import { workspaceCapabilities } from './workspace-policy.mjs';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -94,7 +95,7 @@ export function createConversationRunRouter({
       cwd: root, detached: true, stdio: ['pipe', 'pipe', 'pipe'],
       // No inherited NODE_OPTIONS, agent config, background socket, or Codex home.
        env: { PATH: '/usr/bin:/bin', HOME: home,
-         ...(siwcStateDir !== undefined ? { AGENT_TEAM_SIWC_STATE_DIR: siwcStateDir, ...(appServerBin ? {GG_APP_SERVER_BIN:appServerBin} : {}), ...(config.toolNames?.team_explorer_wait ? {AGENT_TEAM_EXPLORER_APP:"1"} : {}) }
+         ...(siwcStateDir !== undefined ? { AGENT_TEAM_SIWC_STATE_DIR: siwcStateDir, ...(appServerBin ? {GG_APP_SERVER_BIN:appServerBin} : {}), ...(config.toolNames?.team_explorer_wait ? {AGENT_TEAM_EXPLORER_APP:"1",GG_HOST_COMMANDS:"1",GG_HOST_ENV:JSON.stringify(hostEnvironment())} : {}) }
            : { CODEX_HOME: codexHome ?? home, CODEX_BIN: codexBin }),
          ...(model !== undefined ? { AGENT_TEAM_CODEX_MODEL: model } : {}),
           AGENT_TEAM_PROJECT_ROOT: root, ...(config.currentWorkspace ? {GG_CURRENT_WORKSPACE:"1"} : {}),
@@ -217,7 +218,7 @@ export function createConversationRunRouter({
         // caller-supplied identity or a newly minted host signature.
         if (verified.tool === 'team_history') {
           const readFrom = async owner => {
-            const reply = await collectTeamHistory((tool, args) => owner.call(tool, args));
+            const reply = await collectTeamHistory((tool, args) => owner.call(tool, args),{summary:typeof onHistoryReader==='function'});
             if (config.currentWorkspace) reply.workspaceCapabilities = workspaceCapabilities(verified.root);
             return reply;
           };

@@ -118,7 +118,7 @@ async function main() {
     Object.assign(env, { GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0',
       GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_GLOBAL: '/dev/null', LC_ALL: 'C' });
     const git = async args => (await exec('git', ['-c', 'core.hooksPath=/dev/null',
-      '-c', 'core.fsmonitor=false', ...args], { cwd: project, env })).stdout.trim();
+      '-c', 'core.fsmonitor=false', ...args], { cwd: project, env, maxBuffer:64*1024*1024 })).stdout.trim();
     const commonGitDir = realpathSync(await git(['rev-parse', '--path-format=absolute', '--git-common-dir']));
     const worktreeGitDir = realpathSync(await git(['rev-parse', '--absolute-git-dir']));
     if (action !== 'prepare-revert') await preflightMaintenance({ project, expectedCommonGitDir: commonGitDir,
@@ -151,7 +151,9 @@ async function main() {
       }
     }
     const diff = action === 'revert' ? await git(['diff', '--no-ext-diff', '--no-textconv',
-      '--no-renames', '--binary', options['--old'], options['--target'], '--']) : task.checkpoint_diff;
+      '--no-renames', '--binary', options['--old'], options['--target'], '--']) : task.checkpoint_diff.startsWith('gg-diff-sha256:')
+        ? await (await import('../backend/engineering-fixer.mjs')).confirmedDiff(project,task)
+        : task.checkpoint_diff;
     process.stdout.write(`READ-ONLY PREVIEW (unless separately confirmed)\nWorktree: ${safe(project)}\nCommon Git dir: ${safe(commonGitDir)}\nWorktree Git dir: ${safe(worktreeGitDir)}\nAction: ${action}\nBranch: ${safe(options['--branch'])}\nOld: ${safe(options['--old'])}\nTarget: ${safe(options['--target'])}\nTask: ${safe(task.id)}\nGoal: ${safe(task.goal)}\n${action === 'revert' ? 'Exact C -> R diff' : 'Stored reviewed diff'} (not proof of tests):\n${safe(diff)}\nMaintenance window required: exclude concurrent writers throughout execution. Instantaneous checks are not authorization or human authentication. Trusted local repositories only; malicious Git configuration is not sandboxed.\n`);
     if (action === 'prepare-revert') {
       process.stdout.write('PREPARATION WRITES objects and a task-specific rollback retention ref; never the target worktree/index/HEAD/user branch. R is not applied. Requires its own --execute and confirmation.\n');

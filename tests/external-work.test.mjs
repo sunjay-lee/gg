@@ -33,6 +33,19 @@ test('packaged native approval binds a single job, target, operation, artifact a
   const send=async(args)=>{proc.stdin.write(JSON.stringify({jsonrpc:'2.0',id:++id,method:'tools/call',params:{name,arguments:args}})+'\n');return JSON.parse((await output.next()).value)};
   const ask=(args,other={})=>JSON.parse(hook(hooks.PreToolUse[0].hooks[0].command,{...other,hookEventName:'PreToolUse',toolCall:{name:'call_mcp_tool',args:{ServerName:'agent-team-global_team',ToolName:name,Arguments:args}}}));
   const read={job_id,turn:1,path,operation:'read',reason:'核对价格'};
+  const usb={...read,operation:'usb_inventory',path:'/sys/bus/usb/devices',reason:'查看 USB 映射'};
+  const net={...read,operation:'https_get',path:'https://example.com/'};
+  for(const args of [usb,net]){
+    const prompt=ask(args);
+    assert.equal(prompt.decision,'force_ask',JSON.stringify(prompt));
+    assert.ok(prompt.reason.includes(args.path));
+    assert.ok((await send(args)).error);
+    assert.ok((await send({...prompt.overwrite.Arguments,turn:2})).error);
+    assert.equal(ask({...args,turn:2}).decision,'deny');
+  }
+  for(const path of ['http://example.com/','https://127.0.0.1/','https://user:pass@example.com/','https://example.com/?key=x'])
+    assert.equal(ask({...net,path}).decision,'deny');
+  assert.equal(ask({...usb,path:'/dev/ttyUSB0'}).decision,'deny');
   const invalid=ask({...read,operation:'replace'});
   assert.equal(invalid.decision,'deny');
   assert.match(invalid.reason,/Required fields:.*job_id/);

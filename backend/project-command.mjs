@@ -1,5 +1,9 @@
-// 版本由执行器选定。命令只能看到本次导出的工程文件，不能读取宿主 Git 配置和授权信息。
-import { execFile } from 'node:child_process';
+import {hostCommand,nativeCommands} from './host-command.mjs';
+import {constants,openSync,closeSync} from 'node:fs';
+// 执行器选定输入版本。原生模式的工作副本只用于版本对照，并不限制本机文件访问。
+import { scratchMounts } from '../plugin/mcp/project-scratch.mjs';
+import { reportActivity } from '../plugin/mcp/task-activity.mjs';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, writeFile, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,8 +19,48 @@ async function git(root,args,signal,limit=8*1024*1024) {
   return (await run('/usr/bin/git',['-c','core.fsmonitor=false',...args],{
     cwd:root,env,encoding:'buffer',signal,timeout:10000,maxBuffer:limit})).stdout;
 }
+// 固定只读依赖目录，拒绝指向工程外的替身。挂在沙盒顶层，避免改写受审源码树。
+export function spawnWorkspace(root,argv,options,interactive=false){
+  const flags=constants.O_DIRECTORY|constants.O_NOFOLLOW;
+  const parent=openSync(root,flags),fds=[],mounts=[],dependencies=[];
+  try{
+    for(const dir of ['.venv','venv','node_modules']){
+      if(dir==='venv'&&dependencies.includes('.venv'))continue;
+      try{
+        const fd=openSync('/proc/self/fd/'+parent+'/'+dir,flags);
+        mounts.push('--ro-bind','/proc/self/fd/'+(3+fds.length),dir==='node_modules'?'/node_modules':'/venv');
+        dependencies.push(dir);fds.push(fd);
+      }catch(e){if(!['ELOOP','ENOENT','ENOTDIR','EACCES'].includes(e.code))throw e;}
+    }
+    const args=[...argv];
+    args.splice(args.indexOf('--remount-ro'),0,...mounts);
+    const child=spawn('/usr/bin/bwrap',args,{...options,killSignal:'SIGKILL',stdio:[interactive?'pipe':'ignore','pipe','pipe',...fds]});
+    child.dependencies=dependencies;
+    return child;
+  }finally{closeSync(parent);for(const fd of fds)closeSync(fd);}
+}
+export function streamCommand(bin, argv, options,root,native) {
+  return new Promise((resolve,reject) => {
+    const child = native?hostCommand(native):root?spawnWorkspace(root,argv,options):spawn(bin,argv,{...options,stdio:['ignore','pipe','pipe'],killSignal:'SIGKILL'});
+    const retained = {};
+    let outputTruncated=false, lastReport=0;
+    for (const name of ['stdout','stderr']) {
+      let size = 0;
+      retained[name] = [];
+      child[name].on('data',chunk => {
+        if (Date.now()-lastReport>=200) {reportActivity('工程命令有新输出');lastReport=Date.now();}
+        if (size+chunk.length>32768) outputTruncated=true;
+        const part = chunk.subarray(0, Math.max(0,32768-size));
+        if (part.length) { retained[name].push(part); size += part.length; }
+      });
+    }
+    child.on('error',reject);
+    child.on('close',(exitCode,termination) => resolve({exitCode,termination,outputTruncated,
+      stdout:Buffer.concat(retained.stdout).toString(),stderr:Buffer.concat(retained.stderr).toString()}));
+  });
+}
 export async function nodeMounts(){
-  const mounts=['--ro-bind',process.execPath,'/tools/node'];
+  const mounts=['--ro-bind',process.execPath,'/tools/node','--ro-bind-try','/etc/alternatives','/etc/alternatives','--ro-bind-try','/etc/ld.so.cache','/etc/ld.so.cache'];
   // 仅映射 Node 安装自带的 npm，不继承用户 PATH、npmrc 或用户级插件。
   const npm=join(dirname(dirname(process.execPath)),'lib/node_modules/npm');
   if(await realpath(npm).catch(()=>null)===npm){
@@ -28,7 +72,7 @@ export async function projectCommand(root,args,{commit,signal}={}) {
   if(!args||typeof args!=='object')return {error:'Command request must be an object.'};
   const {command,files,view='worktree'}=args;
   if(typeof command!=='string'||!command.trim()||Buffer.byteLength(command)>8192||command.includes('\0')||
-    !['worktree','head'].includes(view)||files!==undefined&&(!Array.isArray(files)||files.length>512||!files.every(allowedProjectPath)))
+    !['worktree','head'].includes(view)||files!==undefined&&(!Array.isArray(files)||!files.every(allowedProjectPath)))
     return {error:'Supply a shell command and optional list of relative project text files.'};
   const dir=await mkdtemp(join(tmpdir(),'gg-command-'));
   try {
@@ -62,11 +106,11 @@ export async function projectCommand(root,args,{commit,signal}={}) {
     await mkdir(work);await mkdir(base);await mkdir(staged);
     const listing=pinned?{paths:[],truncated:false}:await projectPaths(root,signal);
     const names=files??[...new Set([...tree.keys(),...index.keys(),...listing.paths])];
-    if(names.length>512||!files&&listing.truncated)throw Error('Select the source and test files needed for this check.');
+    if(!files&&listing.truncated)throw Error('Select the source and test files needed for this check.');
     const current=new Set(listing.paths),inputs=[];
-    let total=0;
+
     async function put(directory,name,bytes,mode) {
-      if((total+=bytes.length)>32*1024*1024)throw Error('Select fewer files (32 MiB total).');
+
       await mkdir(dirname(join(directory,name)),{recursive:true});
       await writeFile(join(directory,name),bytes,{flag:'wx',mode:mode==='100755'?0o700:0o600});
     }
@@ -74,21 +118,21 @@ export async function projectCommand(root,args,{commit,signal}={}) {
       signal?.throwIfAborted();
       let blob, headBlob, stagedBlob;
       if(tree.has(name)){
-        blob=await git(root,['cat-file','blob',tree.get(name).oid],signal,2*1024*1024);
-        if(blob.includes(0)) {if(files)throw Error('Unsupported binary input');continue;}
+        blob=await git(root,['cat-file','blob',tree.get(name).oid],signal,64*1024*1024);
+
         headBlob=blob;
         await put(pinned?work:base,name,blob,tree.get(name).mode);
       }
       if(!pinned){
         if(index.has(name)){
           const item=index.get(name);
-          const data=item.oid===tree.get(name)?.oid?blob:await git(root,['cat-file','blob',item.oid],signal,2*1024*1024);
-          if(data&&!data.includes(0)){
+          const data=item.oid===tree.get(name)?.oid?blob:await git(root,['cat-file','blob',item.oid],signal,64*1024*1024);
+          if(data){
             await put(staged,name,data,item.mode);
             stagedBlob=data;
           }
         }
-        blob=current.has(name)?await bytesAt(root,name).catch(e=>{if(['ENOENT','ELOOP','ENOTDIR'].includes(e.code))return null;throw e;}):null;
+        blob=current.has(name)?await bytesAt(root,name,64*1024*1024,true).catch(e=>{if(['ENOENT','ELOOP','ENOTDIR'].includes(e.code))return null;throw e;}):null;
         if(blob)await put(work,name,blob,index.get(name)?.mode);
       }
       const input=blob??stagedBlob??headBlob;
@@ -97,16 +141,17 @@ export async function projectCommand(root,args,{commit,signal}={}) {
     }
     const argv=['--die-with-parent','--unshare-all','--new-session','--clearenv','--ro-bind','/usr','/usr',
       '--symlink','usr/bin','/bin','--symlink','usr/lib','/lib','--symlink','usr/lib64','/lib64',
-      '--dev','/dev','--proc','/proc','--tmpfs','/tmp',...await nodeMounts(),
+      '--dev','/dev','--proc','/proc','--tmpfs','/tmp',...scratchMounts(root),...await nodeMounts(),
       '--ro-bind',work,'/work','--ro-bind',pinned?work:base,'/base','--ro-bind',pinned?work:staged,'/index','--chdir','/work','--remount-ro','/',
-      '--setenv','PATH','/tools:/usr/bin:/bin','--setenv','HOME','/tmp','--setenv','TMPDIR','/tmp',
+      '--setenv','PATH','/venv/bin:/tools:/usr/bin:/bin','--setenv','HOME','/tmp','--setenv','TMPDIR','/tmp',
       '--setenv','PYTHONDONTWRITEBYTECODE','1','--setenv','GG_REVISION',revision||'',
-      '/usr/bin/prlimit','--cpu=60','--nproc=64','--nofile=256','--core=0','--fsize=67108864','--','/bin/sh','-c',command];
+      '/usr/bin/prlimit','--nproc=512','--nofile=4096','--core=0','--fsize=67108864','--','/bin/sh','-c',command];
     const started=performance.now();
-    let exitCode=0,stdout='',stderr='',status='completed';
-    try {({stdout,stderr}=await run('/usr/bin/bwrap',argv,{env,signal,timeout:90000,killSignal:'SIGKILL',maxBuffer:32768}));}
-    catch(e){signal?.throwIfAborted();status='failed';exitCode=Number.isInteger(e.code)?e.code:null;stdout=e.stdout||'';stderr=e.stderr||String(e.code||e.signal);}
-    return {tool:'project_command',view:commit?'candidate':view,revision:revision||null,command,status,exitCode,elapsedMs:Math.round(performance.now()-started),
+    const {exitCode, stdout, stderr, termination, outputTruncated} = await streamCommand('/usr/bin/bwrap',argv,{env,signal},root,nativeCommands()?{
+      root,cwd:work,build:dir,command,signal,extra:{GG_BASE:pinned?work:base,GG_INDEX:pinned?work:staged,GG_REVISION:revision||''}
+    }:null);
+    const status = exitCode === 0 ? 'completed' : 'failed';
+    return {tool:'project_command',view:commit?'candidate':view,revision:revision||null,command,status,exitCode,...(termination ? {termination} : {}),outputTruncated:outputTruncated || stdout.length>8192 || stderr.length>4096,elapsedMs:Math.round(performance.now()-started),
       inputs:inputs.slice(0,64),inputCount:inputs.length,stdout:stdout.slice(0,8192),stderr:stderr.slice(0,4096),...(status==='failed'?{followup:'Report the command, missing prerequisite or failure, and impact. For host-only actions ask the supervisor and continue this task with the resulting evidence.'}:{})};
   }catch(e){signal?.throwIfAborted();return {error:e.message.startsWith('Command failed')?'Revision or runtime unavailable; select supported text inputs.':e.message.slice(0,200)};}
   finally{await rm(dir,{recursive:true,force:true});}

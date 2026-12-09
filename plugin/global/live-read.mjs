@@ -5,8 +5,8 @@ import { historyReceipt } from './runtime.mjs';
 export const activityTool = {
   name: 'team_activity_read',
   description: 'Refresh the authorized read-only activity pane.',
-  inputSchema: { type: 'object', additionalProperties: false, oneOf:[{required:['lease']},{required:['restore']}],
-    properties: { restore:{const:true}, lease: { type: 'string', maxLength: 64 } } },
+  inputSchema: { type: 'object', additionalProperties: false, oneOf:[{required:['lease']},{required:['restore']},{required:['job_id']}],
+    properties: { job_id:{type:'string',maxLength:36},before:{type:'string',maxLength:60},restore:{const:true}, lease: { type: 'string', maxLength: 64 } } },
   _meta: { ui: { visibility: ['app'] } },
 };
 const reject = () => { throw Error('activity_read_rejected'); };

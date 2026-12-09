@@ -1,5 +1,8 @@
 // 每个活动回合单独启动中继。订阅凭据只进入受信任插件对官方端点的请求。
 // Codex 进程只持有本回合的随机中继票据，其挂载树不包含工程或用户目录。
+import { withWorkspace } from '../plugin/mcp/project-scratch.mjs';
+import { inferenceFetch } from './inference-transport.mjs';
+import { withActivity, reportActivity } from '../plugin/mcp/task-activity.mjs';
 import { projectTools, inspectProject } from './explorer-project.mjs';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -17,21 +20,21 @@ async function readBounded(stream, limit) {
   return Buffer.concat(chunks);
 }
 
-export async function explorerResponse({ token, request, model, effort, signal, navigation = false, onPreview, discardPreview }) {
+export async function explorerResponse({ token, request, model, effort, signal, navigation = false, tools = projectTools, onPreview, discardPreview, fetchImpl = inferenceFetch }) {
   if (request.model !== model || (effort !== undefined && request.reasoning?.effort !== effort)
       || !Array.isArray(request.input)) throw Error('Explorer selection mismatch');
   const payload = { model, input: request.input, instructions: request.instructions,
-    reasoning: request.reasoning, include: navigation ? [...new Set([...(request.include ?? []), 'reasoning.encrypted_content'])] : request.include, tools: navigation ? projectTools : [], store: false, stream: true };
-  const result = await fetch('https://api.openai.com/v1/responses', { method: 'POST',
+    reasoning: request.reasoning, include: navigation ? [...new Set([...(request.include ?? []), 'reasoning.encrypted_content'])] : request.include, tools: navigation ? tools : [], store: false, stream: true };
+  const result = await fetchImpl('https://api.openai.com/v1/responses', { method: 'POST',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify(payload), signal, redirect: 'error' });
-  if (!result.ok) throw Error('Explorer inference unavailable');
+  if (!result.ok) {await result.body?.cancel();throw Error('Explorer inference unavailable');}
   const chunks = [];
   let size = 0, pending = '', complete = false, output;
   const decoder = new TextDecoder('utf-8', {fatal:true});
   const publicMessages = new Set();
   const permitted = item => ['message','reasoning'].includes(item.type) || (navigation &&
-    item.type === 'function_call' && projectTools.some(t=>t.name===item.name));
+    item.type === 'function_call' && tools.some(t=>t.name===item.name));
   let batch = '', lastPreview = 0;
   function flushPreview() {
     if (batch && !signal?.aborted) onPreview(batch);
@@ -44,6 +47,7 @@ export async function explorerResponse({ token, request, model, effort, signal, 
     if (event.item && !permitted(event.item)) throw Error('Unexpected Explorer output');
     if (event.type === 'response.output_item.added' && event.item?.type === 'message' &&
         event.item.role === 'assistant' && typeof event.item.id === 'string') publicMessages.add(event.item.id);
+    if (typeof event.delta === 'string' && event.delta && event.type?.endsWith('.delta')) reportActivity('模型正在返回内容');
     if (onPreview && event.type === 'response.output_text.delta' && publicMessages.has(event.item_id) && typeof event.delta === 'string') {
       batch += event.delta;
       if (Date.now() - lastPreview >= 200) flushPreview();
@@ -79,8 +83,14 @@ export function explorerMounts(directory) {
     '--bind',directory,'/thread'];
 }
 
-export async function launchExplorer({ controller, registration, model, effort, directory, root, onLookup, onPreview, discardPreview }) {
+export async function launchExplorer({ job, controller, registration, model, effort, directory, root, tools = projectTools, lookup, onLookup, onPreview, onProgress, discardPreview }) {
   if (!registration || !model) throw Error('Authorized account and explicit Explorer model required');
+  // 申请只产生回执。真正的读取由绑定原对话、任务和轮次的宿主授权调用完成。
+  if(job?.id && process.env.GG_CURRENT_WORKSPACE==='1'){
+    tools=[...tools,{type:'function',name:'request_access',
+      description:'Request one external resource when needed and then stop for supervisor approval. read: absolute data file, https_get: public HTTPS text URL without query, usb_inventory: /sys/bus/usb/devices. This does not grant access.',
+      parameters:{type:'object',properties:{operation:{enum:['read','https_get','usb_inventory'],type:'string'},path:{type:'string'},reason:{type:'string'}},required:['operation','path','reason'],additionalProperties:false}}];
+  }
   const key = randomUUID();
   const stop = new AbortController();
   const server = createServer(async (req, res) => {
@@ -102,18 +112,36 @@ export async function launchExplorer({ controller, registration, model, effort, 
         let data;
         while (!signal.aborted) {
           let firstPreview = true;
-          const round = await controller.explorerResponse(registration, {
-            request:{...request,input}, model, effort, signal, navigation:true, discardPreview, onPreview: onPreview && (delta => {
+          const round = await withActivity(onProgress, () => controller.explorerResponse(registration, {
+            request:{...request,input}, model, effort, signal, navigation:true, tools, discardPreview, onPreview: onPreview && (delta => {
               if (!signal.aborted) onPreview(delta, firstPreview);
               firstPreview = false;
             }),
-          });
+          }));
           const calls = round.output.filter(item=>item.type==='function_call');
           if (!calls.length) { data=round.data; break; }
+          // 保留原始任务和完整的最近工具轮次，旧结果仍可按需重读。
+          if (lookup && input.length>request.input.length && Buffer.byteLength(JSON.stringify(input))>320000) {
+            input.splice(request.input.length);
+            input.push({role:'user',content:'Older tool results omitted. Inspect the current files and changes to resume.'});
+          }
           input.push(...round.output);
           for (const call of calls) {
             signal.throwIfAborted();
-            const result = await inspectProject(root,call,signal);
+            let result;
+            if(call.name==='request_access'){
+              try{
+                const {operation,path,reason}=JSON.parse(call.arguments);
+                if(!['read','https_get','usb_inventory'].includes(operation))throw Error();
+                const {externalArgs}=await import('./external-work.mjs');
+                externalArgs({job_id:job.id,turn:1,operation,path,reason});
+                job.accessRequest={operation,path,reason};
+                result={pending:true,action:'End this turn and wait for the supervisor to return evidence.'};
+              }catch{result={error:'Unsupported target or missing purpose. Explain the missing resource to the supervisor.'};}
+            }else result = await withActivity(onProgress, () => withWorkspace(job,()=>lookup ? lookup(call,signal) : inspectProject(root,call,signal)));
+            if (!lookup && ['read_file','list_directory','search_text'].includes(call.name) && !result.error)
+              result = {...result,source:{view:'worktree'}};
+            onProgress?.('工具已返回结果');
             if (!signal.aborted) onLookup?.(call.name,result);
             input.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify(result)});
           }
@@ -122,7 +150,9 @@ export async function launchExplorer({ controller, registration, model, effort, 
         if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         res.end(data);
       } finally { clearInterval(heartbeat); }
-    } catch {
+    } catch(error) {
+      if(['ETIMEDOUT','ECONNRESET','EPIPE','UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT'].includes(error.cause?.code??error.code))
+        child.transportFailure=true;
       if (res.headersSent) res.end('data: {"type":"error","message":"Explorer inference failed"}\n\n');
       else res.writeHead(400).end();
     }

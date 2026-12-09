@@ -1,4 +1,4 @@
-"""Create the Linux Alpha runtime archive from the committed source tree."""
+"""Create the Linux runtime archive from the committed source tree."""
 import hashlib
 import gzip
 import json

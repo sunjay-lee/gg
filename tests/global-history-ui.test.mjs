@@ -14,7 +14,7 @@ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 function setup(){
  const listeners={},documentListeners={},sent=[],elements=new Map(),timers=new Map(),parent={postMessage:(m,targetOrigin)=>sent.push({m,targetOrigin})};let now=0,nextTimer=0;
   const make=()=>({children:[],attributes:{},hidden:false,className:'',value:'',disabled:false,append(...xs){this.children.push(...xs)},replaceChildren(...xs){this.children=xs},addEventListener(k,fn){this['on'+k]=fn},setAttribute(k,v){this.attributes[k]=v},focus(){},select(){this.selected=true},querySelector(){return this.summary||(this.summary=make())},click(){this.onclick?.();if(this.parentDetails)this.parentDetails.open=!this.parentDetails.open},set textContent(v){this.text=String(v);this.children=[]},get textContent(){return (this.text||'')+this.children.map(x=>x.textContent||'').join('')}});
-   for(const id of ['#conversation-open','#conversation-view','#conversation-roles','#conversation-role-editor','#conversation-save','#conversation-back','#content','#notice','#scope','.status','.roster','#preset-editor','#preset-hint','#preset-controls','#preset-review','#preset-confirm','#preset-cancel','#preset-message','#draft-controls','#draft-name','#draft-save','#draft-status','#template-catalog','#template-manager-open','#template-manager-status','#template-create-name','#template-manager-review','#template-manager-confirm','#template-manager-cancel','#template-apply','#template-save-new','#template-create-area','#template-create-submit','#template-delete-selected','#edit-config','#edit-cancel','#current-config-name','#template-status','#template-list-view','#template-list','#template-name-view','#template-name','#template-action-view','#template-action-title','#template-work-view','#template-work-title','#template-base','#template-agent-list','#template-agent-picker','#template-role-editor','#template-work-status','#template-conflict','#template-reload','#template-manager-back','#template-create-open','#template-name-continue','#template-name-cancel','#template-action-apply','#template-action-default','#template-action-edit','#template-action-delete','#template-action-back','#template-delete-confirm','#template-delete-actions','#template-delete-confirm-button','#template-delete-cancel','#template-agent-add','#template-agent-remove','#template-work-save','#template-work-save-apply','#template-work-cancel','#edit-config','#edit-cancel','#current-config-name','#pending-team-status','#pending-team-stage','#pending-team-cancel','#pending-team-review','#pending-team-confirm','#pending-team-dismiss','#account-status','#account-actions','#account-link-feedback'])elements.set(id,make());
+   for(const id of ['#cache-confirmation','#cache-clear','#cache-cancel','#cache-confirm','#cache-path','#batch-unmatched','#batch-confirm','#batch-cancel','#batch-actions','#batch-cache','#open-cache','#cache-choice','#cache-check','#settings-home','#settings-templates','#settings-accounts','#settings-history','#settings-reminders','#settings-back','#settings-account-back','#settings-history-back','#settings-wait-back','#settings-account-view','#settings-wait-view','#settings-history-view','#wait-feedback','#history-preview','#history-confirm','#history-dismiss','#history-global','#wait-save','#wait-minutes','#history-feedback','#history-settings-feedback','#conversation-open','#conversation-view','#conversation-roles','#conversation-role-editor','#conversation-save','#conversation-back','#content','#notice','#scope','.status','.roster','#preset-editor','#preset-hint','#preset-controls','#preset-review','#preset-confirm','#preset-cancel','#preset-message','#draft-controls','#draft-name','#draft-save','#draft-status','#template-catalog','#template-manager-open','#template-manager-status','#template-create-name','#template-manager-review','#template-manager-confirm','#template-manager-cancel','#template-apply','#template-save-new','#template-create-area','#template-create-submit','#template-delete-selected','#edit-config','#edit-cancel','#current-config-name','#template-status','#template-list-view','#template-list','#template-name-view','#template-name','#template-action-view','#template-action-title','#template-work-view','#template-work-title','#template-base','#template-agent-list','#template-agent-picker','#template-role-editor','#template-work-status','#template-conflict','#template-reload','#template-manager-back','#template-create-open','#template-name-continue','#template-name-cancel','#template-action-apply','#template-action-default','#template-action-edit','#template-action-delete','#template-action-back','#template-delete-confirm','#template-delete-actions','#template-delete-confirm-button','#template-delete-cancel','#template-agent-add','#template-agent-remove','#template-work-save','#template-work-save-apply','#template-work-cancel','#edit-config','#edit-cancel','#current-config-name','#pending-team-status','#pending-team-stage','#pending-team-cancel','#pending-team-review','#pending-team-confirm','#pending-team-dismiss','#account-status','#account-actions','#account-link-feedback'])elements.set(id,make());
    elements.get('#preset-editor').summary=make();
    elements.get('#preset-editor').summary.parentDetails=elements.get('#preset-editor');
   for(const id of ['#content','#preset-editor','#template-name-view','#template-action-view','#template-work-view','#template-agent-picker','#template-role-editor','#template-conflict','#template-delete-confirm','#template-delete-actions','#preset-controls','#preset-review','#preset-confirm','#preset-cancel','#preset-message'])elements.get(id).hidden=true;
@@ -39,7 +39,7 @@ const catalogReceipt={revision:'a'.repeat(64),templates:[
 ]};
 const modelsReceipt={status:'ready',source:'siwc',modelPolicy:'account-catalog',defaultModel:'siwc-model-pro',models:[{id:'siwc-model-pro',label:'SIWC Model Pro',selectable:true,hidden:false,efforts:['minimal','none','low','medium','high','xhigh','max','balanced','reasoning_v2']},{id:'siwc-model-fast',label:'SIWC Model Fast',selectable:true,hidden:false}]};
 function send(s,data){s.event({_meta:{'gg/teamHistory':data}})}
-function openConfig(s){s.elements.get('#edit-config').onclick?.()}
+function openConfig(s){s.elements.get('#edit-config').click();s.elements.get('#settings-templates').click()}
 function closeConfig(s){s.elements.get('#edit-cancel').onclick?.()}
 function field(root,aria){if(root.attributes?.['aria-label']===aria)return root;for(const c of root.children||[]){const found=field(c,aria);if(found)return found}return null}
 function button(root,label){if(root.attributes?.['aria-label']===label&&root.onclick)return root;for(const c of root.children||[]){const found=button(c,label);if(found)return found}return null}
@@ -245,7 +245,7 @@ test('one Apply gesture sends edited bindings without overwriting inherited temp
  });
 test('template browsing reads the catalog without acquiring a write capability',()=>{
  const s=setup();assert.equal(s.sent.some(x=>x.m.params?.name==='team_template_begin'),false);
- s.elements.get('#edit-config').onclick();
+ openConfig(s);
  assert.equal(s.sent.some(x=>x.m.params?.name==='team_template_begin'),false);
  assert.ok(s.sent.some(x=>x.m.params?.name==='team_template_catalog_read'));
  assert.equal(s.elements.get('#preset-controls').hidden,true);
@@ -435,7 +435,7 @@ test('connected SIWC logout accepts only canonical local confirmation URL and op
  s.recv({id:isErrorRequest.id,result:{isError:true,content:[{type:'text',text:'unsupported'}]}});assert.match(s.elements.get('#account-link-feedback').textContent,/宿主拒绝/);assert.doesNotMatch(s.elements.get('#account-link-feedback').textContent,/127\.0\.0\.1|A{10}/);
  action.onclick();const retry=s.sent.filter(x=>x.m.method==='ui/open-link').at(-1).m;assert.notEqual(retry.id,isErrorRequest.id);
  s.recv({id:retry.id,result:{}});assert.match(s.elements.get('#account-link-feedback').textContent,/宿主已接受/);assert.equal(action.disabled,false);
-   assert.equal(s.sent.filter(x=>x.m.method==='tools/call'&&!['team_account_status_read','team_model_catalog_read','team_preset_begin','team_pending_config','team_template_begin','team_template_apply','team_template_catalog_read'].includes(x.m.params.name)).length,0);
+   assert.equal(s.sent.filter(x=>x.m.method==='tools/call'&&!['team_account_status_read','team_model_catalog_read','team_preset_begin','team_pending_config','team_template_begin','team_template_apply','team_template_catalog_read','team_history_maintenance'].includes(x.m.params.name)).length,0);
  for(const unsafe of ['http://localhost:52341/confirm/'+'A'.repeat(43),'https://127.0.0.1:52341/confirm/'+'A'.repeat(43),'http://127.0.0.1:52341/#'+'A'.repeat(43),'http://127.0.0.1:52341/confirm/'+'A'.repeat(43)+'?x=1','http://user@127.0.0.1:52341/confirm/'+'A'.repeat(43),'http://127.0.0.1:4444/confirm/bad']){
   openConfig(s);const next=s.sent.filter(x=>x.m.params?.name==='team_account_status_read').at(-1).m;s.recv({id:next.id,result:{_meta:{'gg/pluginAccount':{version:1,status:'connected',planAuthorized:true,controlPage:unsafe}}}});assert.doesNotMatch(s.elements.get('#account-actions').textContent,/前往确认断开/);assert.match(s.elements.get('#account-actions').textContent,/控制页暂不可用/)
  }
@@ -630,12 +630,13 @@ test('multiple tasks on one role keep independent partial and final turn state',
 
 test('configuration home separates templates and conversation editing; template editor exposes one Apply control',()=>{
  assert.match(html,/<strong hidden id="current-config-name">/);
- assert.match(html,/<button id="edit-config"[^>]*>模板与账号<\/button>/);
+ assert.match(html,/<button id="edit-config"[^>]*>设置<\/button>/);
  assert.match(html,/<section id="preset-editor"[^>]*hidden/);
  assert.doesNotMatch(html,/id="template-apply"|应用所选模板/);
  assert.equal((html.match(/>应用(?:<|配置)/g)||[]).length,1);
  const panel=html.slice(html.indexOf('<section id="preset-panel"'),html.indexOf('<section id="preset-editor"'));
- assert.equal((panel.match(/<button\b/g)||[]).length,2);
+ assert.equal((panel.match(/<button\b/g)||[]).length,5);
+ assert.match(panel,/id="history-confirm" hidden/);
 });
 
 test('template selection only seeds the working copy; cancel never applies or changes the bound summary',()=>{
@@ -644,7 +645,7 @@ test('template selection only seeds the working copy; cancel never applies or ch
  const catalogCall=s.sent.find(x=>x.m.params?.name==='team_model_catalog_read')?.m;
  assert.ok(catalogCall);
  s.recv({id:catalogCall.id,result:{_meta:{'gg/defaultPreset':{id:'default',bindings:editorReceipt().presets[0].bindings}}}});
- s.elements.get('#edit-config').onclick();
+ openConfig(s);
   const catalogRead=s.sent.filter(x=>x.m.params?.name==='team_template_catalog_read').at(-1).m;
   s.recv({id:catalogRead.id,result:{_meta:{'gg/templateCatalog':catalogReceipt}}});
   const row=s.elements.get('#template-list').children.find(x=>x.textContent.includes('shared-review'));
@@ -1067,4 +1068,87 @@ test('open detail grows in place across live snapshots and switches to one final
  assert.equal(root.textContent.split('第一行').length,2);
  assert.match(root.textContent,/第一行\n第二行。/);
  assert.doesNotMatch(root.textContent,/生成中/);
+});
+
+test('pane previews deletion before confirm and distinguishes global unknown records',()=>{
+ const s=setup(),element=id=>s.elements.get('#'+id);
+ const last=()=>s.sent.filter(x=>x.m.params?.name==='team_history_maintenance').at(-1).m;
+ const reply=data=>s.recv({id:last().id,result:{_meta:{'gg/historyMaintenance':data}}});
+ element('history-preview').click();
+ assert.equal(last().params.arguments.action,'preview');
+ reply({count:2,skipped:1,token:'fixture'});assert.equal(element('history-confirm').hidden,false);
+ element('history-dismiss').click();assert.equal(element('history-confirm').hidden,true);
+ element('history-preview').click();reply({count:1,skipped:2,token:'fresh'});
+ element('history-confirm').click();
+ assert.deepEqual(JSON.parse(JSON.stringify(last().params.arguments)),{action:'confirm',token:'fresh',confirm:true});
+ reply({removed:1,skipped:0});assert.match(element('history-feedback').textContent,/已清除 1/);
+ s.elements.get('#edit-config').click();element('settings-reminders').click();reply({minutes:5});element('wait-minutes').value='9';element('wait-save').click();
+ assert.equal(last().params.arguments.minutes,9);reply({minutes:9});
+ element('history-global').click();reply({retained:2,unknown:3,confirmedDeleted:0});
+ assert.match(element('history-settings-feedback').textContent,/待确认 3/);
+});
+
+test('settings opens category navigation and each category returns to settings',()=>{
+ const s=setup(),get=id=>s.elements.get('#'+id);
+ get('history-feedback').textContent='旧提示';get('edit-config').click();
+ assert.equal(get('history-feedback').textContent,'');
+ for(const [id,view,back] of [
+   ['settings-templates','template-list-view','template-manager-back'],
+   ['settings-accounts','settings-account-view','settings-account-back'],
+   ['settings-reminders','settings-wait-view','settings-wait-back'],
+   ['settings-history','settings-history-view','settings-history-back']]){
+   assert.equal(get('settings-home').hidden,false);
+   get(id).click();assert.equal(get(view).hidden,false);assert.equal(get('settings-home').hidden,true);
+   get(back).click();assert.equal(get(view).hidden,true);
+ }
+ get('settings-back').click();assert.equal(get('preset-editor').hidden,true);
+});
+
+test('project cache cleanup requires confirmation and does not scan on opening settings',()=>{
+ const s=setup(),el=id=>s.elements.get('#'+id);
+ const calls=()=>s.sent.map(entry=>entry.m).filter(m=>m.params?.name==='team_history_maintenance');
+ el('settings-history').click();el('cache-clear').click();assert.equal(el('cache-confirmation').hidden,false);
+ el('cache-cancel').click();assert.ok(el('cache-confirmation').hidden);assert.equal(calls().length,0);
+ el('cache-clear').click();el('cache-confirm').click();
+ assert.deepEqual(JSON.parse(JSON.stringify(calls()[0].params.arguments)),{action:'clearCache',confirm:true});
+ s.recv({id:calls()[0].id,result:{_meta:{'gg/historyMaintenance':{removed:2,skipped:1}}}});
+ assert.match(el('cache-path').textContent,/已清理 2 .*跳过 1/);
+});
+
+test('batch preview shows candidates, cancel sends no deletion, cache consent is explicit',()=>{
+ const s=setup(),el=id=>s.elements.get('#'+id);
+ const calls=()=>s.sent.map(entry=>entry.m).filter(m=>m.params?.name==='team_history_maintenance');
+ const last=()=>calls().at(-1),answer=data=>s.recv({id:last().id,result:{_meta:{'gg/historyMaintenance':data}}});
+ el('history-global').click();answer({count:3,candidates:2,retained:1,unknown:0,skipped:0,token:'first'});
+ assert.match(el('history-settings-feedback').textContent,/2 个未应用候选/);
+ const n=calls().length;el('batch-cancel').click();assert.equal(calls().length,n);assert.ok(el('batch-actions').hidden);
+ el('batch-unmatched').checked=true;el('batch-unmatched').onchange();el('history-global').click();
+ assert.equal(last().params.arguments.unmatched,true);
+ answer({count:2,candidates:0,token:'second'});assert.equal(el('batch-cache').checked,false);
+ el('batch-cache').checked=true;el('batch-confirm').click();
+ assert.deepEqual(JSON.parse(JSON.stringify(last().params.arguments)),{action:'globalConfirm',token:'second',cache:true,confirm:true});
+ answer({removed:2,skipped:0});assert.match(el('history-settings-feedback').textContent,/已清除 2/);
+ el('open-cache').click();answer({path:'/fixture/.gg_team',opened:false});assert.match(el('cache-path').textContent,/fixture/);
+});
+
+test('paged task follows changes on the same lease and discards a page returned after switching chats',()=>{
+ const pane=setup(),root=pane.elements.get('#content'),id=sample.tasks[0].id;
+ function show(revision,status,lease='A'){
+   pane.event({_meta:{'gg/teamHistory':{...sample,tasks:[{...sample.tasks[0],paged:true,turns:[],revision,status}]},'gg/activityLease':lease}});
+ }
+ const read=()=>pane.sent.map(p=>p.m).filter(m=>m.params?.arguments?.job_id===id).at(-1);
+ function reply(req,revision,rows){pane.recv({id:req.id,result:{_meta:{'gg/historyPage':{job:id,revision,previous:null,lost:false,rows}}}})}
+ function row(key,who,text){return {key,who,text}}
+ show('r1','running');root.children[1].children[1].children[0].onclick();
+ const one=[row('1:0:0','supervisor','查一下')];
+ reply(read(),'r1',[...one,row('1:1:0','preview','正在核对')]);assert.match(root.textContent,/正在核对/);
+ show('r2','running');const failed=read();
+ pane.recv({id:failed.id,error:{code:-32000,message:'temporary error'}});
+ show('r2','running');assert.equal(read().id,failed.id);
+ assert.match(root.textContent,/正在核对/);
+ show('r2b','failed');assert.notEqual(read().id,failed.id);reply(read(),'r2',[...one,row('1:1:0','status','失败')]);assert.match(root.textContent,/失败/);assert.doesNotMatch(root.textContent,/正在核对/);
+ show('r3','running');reply(read(),'r3',[...one,row('2:0:0','supervisor','再试一次')]);assert.match(root.textContent,/再试一次/);
+ show('r4','completed');reply(read(),'r4',[...one,row('2:0:0','supervisor','再试一次'),row('2:1:0','expert','已完成核对')]);assert.equal(root.textContent.split('已完成核对').length,2);
+ show('r5','completed');const delayed=read();show('other','completed','B');reply(delayed,'r5',[row('3:0:0','expert','其他对话不可见')]);
+ assert.doesNotMatch(root.textContent,/其他对话不可见/);
 });

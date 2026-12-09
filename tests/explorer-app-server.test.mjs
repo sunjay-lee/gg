@@ -5,7 +5,7 @@ import { explorerResponse } from '../backend/explorer-app-server.mjs';
 test('Explorer sends the pinned model and effort with no tools and verifies the upstream terminal model', async t => {
   const request = { model: 'fixture', reasoning: { effort: 'medium' }, input: [],
     tools: [{ type: 'web_search' }], tool_choice: 'required', previous_response_id:'outside-this-thread' };
-  const options = { request, model: 'fixture', effort: 'medium', token: 'fixture-only' };
+  const options = { fetchImpl:(...args)=>fetch(...args),request, model: 'fixture', effort: 'medium', token: 'fixture-only' };
   let reported = request.model;
   let item = {type:'message'};
   const stub = t.mock.method(globalThis,'fetch',async (url, init) => {
@@ -41,7 +41,7 @@ for (const outcome of ['complete','cancel','invalid']) {
     const msg = {id:'m',type:'message',role:'assistant'};
     let preview='';
     const first = Promise.withResolvers();
-    const result = explorerResponse({token:'fixture',model:'fixture',request:{model:'fixture',input:[]},
+    const result = explorerResponse({fetchImpl:(...args)=>fetch(...args),token:'fixture',model:'fixture',request:{model:'fixture',input:[]},
       signal:ac.signal,navigation:true,discardPreview:()=>{preview='';},onPreview:part=>{preview+=part;first.resolve();}});
     source.enqueue(frame({type:'response.output_item.added',item:msg}));
     source.enqueue(frame({type:'response.reasoning_text.delta',item_id:'m',delta:'private'}));

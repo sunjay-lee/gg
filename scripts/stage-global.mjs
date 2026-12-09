@@ -9,11 +9,12 @@ export const globalFiles = [
   'plugin/global/ACCOUNT-STATUS.md',
   ...['dispatch-binding', 'conversation-dispatch', 'conversation-tool-dispatch', 'conversation-run-router', 'team-history', 'scoped-preset-editor', 'preset-owner-registry', 'team-template-store', 'chatgpt-login'].map(n => `backend/${n}.mjs`),
   ...['account-store', 'authorization', 'tokens', 'loopback', 'models', 'inference', 'session-controller', 'control-page'].map(n => `backend/siwc-${n}.mjs`),
-  'scripts/workspace-policy.mjs', 'backend/workspace-policy.mjs', 'backend/pending-team-config.mjs', 'backend/explorer-app-server.mjs', 'backend/explorer-project.mjs', 'backend/project-command.mjs',
+  'scripts/workspace-policy.mjs', 'backend/workspace-policy.mjs', 'backend/pending-team-config.mjs', 'backend/explorer-app-server.mjs', 'backend/explorer-project.mjs', 'backend/project-command.mjs','backend/host-command.mjs', 'backend/inference-transport.mjs', 'plugin/mcp/task-activity.mjs', 'plugin/mcp/project-scratch.mjs', 'plugin/global/history-cleanup.mjs', 'plugin/global/history-page.mjs',
   ...['roles', 'presets', 'background-client', 'server', 'siwc-run'].map(n => `plugin/mcp/${n}.mjs`),
   ...['runtime', 'cli', 'lifecycle-probe', 'pane-replay', 'live-read', 'durable-pane', 'preset-control', 'model-catalog', 'account-status'].map(n => `plugin/global/${n}.mjs`),
 ];
 const fixerFiles = [
+  'backend/engineering-direct.mjs','backend/engineering-cache.mjs','backend/engineering-fixer.mjs','backend/engineering-workspace.mjs','backend/engineering-agent.mjs',
   'backend/external-work.mjs','backend/direct-work.mjs','backend/workspace-lock.mjs','backend/candidate-evidence.mjs','scripts/review-checkpoint.mjs', 'scripts/maintenance.mjs',
   ...['operation-store', 'maintenance-preflight', 'maintenance-execution', 'prepare-revert',
     'scoped-fixer', 'fixer-verifications', 'task-store', 'review-packet', 'review-result', 'run-review'].map(n => `backend/${n}.mjs`),
@@ -40,6 +41,7 @@ export function stageGlobal(dest, config, finalDest = dest, source = fileURLToPa
     if (!instructions?.trim()) throw Error('Missing team orchestration instructions');
     writeFileSync(join(dest, 'agents/gg-team.md'), [
       '---', 'name: gg-team', 'description: 团队协作 · Gemini 主管', 'mainAgent: true', 'subagent: false', '---', '',
+      'Before assigning work, start from what the user needs to accomplish in their actual setting. Choose the simplest deliverable that meets that need. Include a safeguard when it addresses a concrete failure that would compromise the outcome or a stated constraint.', '',
       instructions.trim(), '',
       'For lazy tools, read the host-provided tool schema before first use. Call call_mcp_tool with ServerName="agent-team-global_team", ToolName, and Arguments matching that schema. Correct argument errors and retry.',
     ].join('\n') + '\n');

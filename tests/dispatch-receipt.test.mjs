@@ -10,7 +10,7 @@ test('receipts preserve the original instance for waiting, querying and native h
   assert.deepEqual(get({id,status:'running',waitTimedOut:true}).nextStep,{action:'query',tool:'team_status',arguments:{job_id:id}});
   const native=get({dispatch:'host_required',started:false,tool:'invoke_subagent',agent:'gg-observer-flash',task:'Inspect media'});
   assert.equal(native[native.nextStep.taskField],'Inspect media');assert.equal(native.nextStep.agent,'gg-observer-flash');
-  assert.equal(get({dispatch:'configuration_required',role:'designer'}).writeLimits.maxDiffBytes,48000);
+  assert.equal(get({dispatch:'configuration_required',role:'designer'}).writeLimits,undefined);
 });
 
 test('background receipts identify the exact turn for both candidate writers and independent review',()=>{

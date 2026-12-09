@@ -3,7 +3,7 @@ import {workspaceIssue} from './workspace-policy.mjs';
 import { createHmac, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lstatSync, realpathSync, openSync, closeSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { roleIds, validReplaceFiles, validVerifyFiles, validReviewTarget } from '../plugin/mcp/roles.mjs';
+import { validDelivery, roleIds, validTaskInput, validReplaceFiles, validVerifyFiles, validReviewTarget } from '../plugin/mcp/roles.mjs';
 
 const fail = () => { throw new Error('Conversation tool binding rejected'); };
 function canonical(v) {
@@ -23,23 +23,24 @@ function normalize(tool, args) {
   if (tool === 'team_external') { const {stamp,...clean}=args; return clean; }
   const explorerControl = tool === 'team_explorer_wait' || tool === 'team_explorer_cancel';
   const fields = tool === 'team_run' ? ['goal', 'role', 'auto_route', 'replace_files', 'candidate', 'files', 'title','implementation','delivery']
-    : tool === 'team_continue' ? ['job_id', 'goal', 'role', 'amend', 'auto_route', 'replace_files', 'candidate', 'files', 'verify_files'] : explorerControl ? ['job_id','turn'] : tool === 'team_history' ? ['for_planning'] : ['job_id'];
+    : tool === 'team_continue' ? ['job_id', 'goal', 'role', 'amend', 'auto_route', 'replace_files', 'candidate', 'files', 'verify_files', 'retry_review','delivery'] : explorerControl ? ['job_id','turn',...(tool==='team_explorer_wait'?['wait_minutes']:[])] : tool === 'team_history' ? ['for_planning'] : ['job_id'];
   if (Object.keys(args).some(k => k !== 'stamp' && !fields.includes(k))) fail();
   const { stamp, ...clean } = args;
-  if ('delivery' in clean && (!['candidate','direct'].includes(clean.delivery) || !(clean.role === 'fixer' || clean.role === 'designer' && clean.implementation))) fail();
+  if ('delivery' in clean && !validDelivery(clean,tool==='team_continue')) fail();
   if ('implementation' in clean && (clean.role !== 'designer' || clean.implementation !== true)) fail();
   if ('amend' in clean && typeof clean.amend !== 'boolean') fail();
   if ('for_planning' in clean && typeof clean.for_planning !== 'boolean') fail();
   if (tool !== 'team_run' && tool !== 'team_history' && (typeof clean.job_id !== 'string' ||
       !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(clean.job_id))) fail();
+  if ('wait_minutes' in clean && (!Number.isInteger(clean.wait_minutes) || clean.wait_minutes<1 || clean.wait_minutes>1440)) fail();
   if (explorerControl && (!Number.isSafeInteger(clean.turn) || clean.turn < 1)) fail();
   if (!explorerControl && !['team_status','team_history'].includes(tool)) {
-    if (typeof clean.goal !== 'string' || !clean.goal.trim() || clean.goal.length > 16000 || !roleIds.includes(clean.role)) fail();
+    if (!validTaskInput(clean) || !roleIds.includes(clean.role)) fail();
     if ('replace_files' in clean && !validReplaceFiles(clean.role, clean.replace_files)) fail();
     if ('verify_files' in clean && !validVerifyFiles(clean.role, clean.verify_files)) fail();
     if ('candidate' in clean && (clean.role !== 'reviewer' || 'files' in clean || !validReviewTarget(clean.candidate))) fail();
     if ('auto_route' in clean && typeof clean.auto_route !== 'boolean') fail();
-    if ('files' in clean && (!Array.isArray(clean.files) || clean.files.length > 20 || clean.files.some(f => typeof f !== 'string' || f.length > 4096))) fail();
+    if ('files' in clean && (!Array.isArray(clean.files) || clean.files.some(f => typeof f !== 'string' || f.length > 4096))) fail();
     if ('title' in clean && (typeof clean.title !== 'string' || !clean.title.trim() || Array.from(clean.title).length > 80 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(clean.title))) fail();
   }
   if (Buffer.byteLength(canonical(clean)) > 65536) fail();

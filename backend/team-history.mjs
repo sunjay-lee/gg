@@ -3,7 +3,7 @@ import { roles as registeredRoles } from '../plugin/mcp/roles.mjs';
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const secret = /(?:bearer\s+\S+|\b(?:api[_-]?key|password|secret|token)\s*[:=]\s*\S+|sk-[\w-]{12,}|-----BEGIN [^-]*PRIVATE KEY-----)/gi;
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
-export async function collectTeamHistory(call) {
+export async function collectTeamHistory(call,{summary=false}={}) {
   let truncated = false, losses = 0;
   function text(value, limit = 4096) {
     if (typeof value !== 'string') { truncated = true; losses++; return ''; }
@@ -37,7 +37,7 @@ export async function collectTeamHistory(call) {
   for (const row of panel.jobs.slice(0, 16)) {
     if (!uuid.test(row.id) || seen.has(row.id)) { truncated = true; continue; }
     seen.add(row.id);
-    const job = (await call('team_history_status', { job_id: row.id })).structuredContent;
+    const job = summary ? row : (await call('team_history_status', { job_id: row.id })).structuredContent;
     if (!job || job.id !== row.id) throw new Error('History unavailable');
     // 已移除的可选角色仍可能有本对话的历史任务；缺省只影响今后派工。
     const former = registeredRoles.find(role => role.id === job.role);
@@ -49,6 +49,10 @@ export async function collectTeamHistory(call) {
       status: text(job.status, 64), ...(typeof job.model === 'string' ? { model: text(job.model, 256) } : {}),
       ...(job.status === 'running' && typeof job.requestedModel === 'string' ? { requestedModel: text(job.requestedModel, 256) } : {}),
       turns: [], truncated: false };
+    if(summary){
+      bundle.tasks.push({...task,paged:true,revision:text(job.updatedAt || '',64)});
+      continue;
+    }
     const d = job.retainedDialogue;
     let incomplete = !d || d.version !== 1 || !Array.isArray(d.turns);
     if (!incomplete) {

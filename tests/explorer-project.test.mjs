@@ -55,3 +55,20 @@ test('Python verification uses exact scoped input, reports exit status and canno
   assert.equal((await verify(['../outside'],'pass')).tool,undefined);
   assert.equal((await verify(['data/rows'],'print(42)')).exitCode,0);
 });
+
+test('project config and local relative links are visible while credentials and escapes stay blocked',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'gg-local-link-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  for(const name of ['.clang-format','tokenizer.py','password_validator.go','.env','secret.key'])
+    await writeFile(join(root,name),'sample');
+  await symlink('tokenizer.py',join(root,'token-source'));
+  await symlink('.env',join(root,'indirect'));
+  const read=path=>inspectProject(root,{name:'read_file',arguments:JSON.stringify({path})},undefined);
+  const prior=process.env.GG_CURRENT_WORKSPACE;
+  process.env.GG_CURRENT_WORKSPACE='1';
+  try{
+    for(const name of ['.clang-format','tokenizer.py','password_validator.go','token-source'])
+      assert.equal((await read(name)).lines[0][1],'sample');
+    for(const name of ['.env','secret.key','indirect'])assert.ok((await read(name)).error);
+  }finally{if(prior===undefined)delete process.env.GG_CURRENT_WORKSPACE;else process.env.GG_CURRENT_WORKSPACE=prior;}
+});

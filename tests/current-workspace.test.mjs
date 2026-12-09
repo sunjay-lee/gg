@@ -167,3 +167,50 @@ test('direct Node and shell plans export only declared results',async t=>{
     assert.equal(existsSync(join(a,script)),false);
   }
 });
+
+test('plain writer resumes a failed draft with a read-only dependency and preserves the published file until success',async t=>{
+  const {withWorkspace}=await import('../plugin/mcp/project-scratch.mjs');
+  const {a:root}=setup(t);
+  const job={project:root,role:'fixer',id:randomUUID()};
+  const original='#'.repeat(700)+'\nold';
+  writeFileSync(join(root,'app.py'),original);writeFileSync(join(root,'expected.txt'),'second');
+  let attempt;
+  const launch=(retry)=>withWorkspace(job,()=>runDirectWork({
+    root,model:'fixture',goal:'repair',replaceFiles:['app.py'],previousAttempt:retry?attempt:undefined,
+    signal:new AbortController().signal,notify:()=>{},onAttempt:value=>{attempt=value;},
+    controller:{run:async(_model,input)=>{
+      const context=JSON.parse(input.slice(input.lastIndexOf('\n')+1));
+      assert.equal(context.samples.find(row=>row[0]==='app.py')[1],original);
+      const draft=context.previousAttempt;
+      if(retry){assert.deepEqual(draft.files,['build.py','app.py']);assert.match(draft.diagnostic,/missing second/);}
+      const code=retry?[
+        'from pathlib import Path', 'p=Path("app.py")',
+        'assert p.read_text().endswith("old")',
+        'first=Path('+JSON.stringify(draft.directory+'/app.py')+').read_text()',
+        'assert first=="first"', 'p.write_text(first+" "+Path("expected.txt").read_text())',
+      ].join('\n'):'from pathlib import Path\nPath("app.py").write_text("first")\nprint("missing second")\nraise SystemExit(1)';
+      return {status:'completed',answer:JSON.stringify({inputs:['app.py','expected.txt'],script:'build.py',code,outputs:['app.py'],deliverScript:false})};
+    }}
+  }));
+  await assert.rejects(launch(false),/direct_execution_failed/);
+  assert.equal(readFileSync(join(root,'app.py'),'utf8'),original);
+  await launch(true);
+  assert.equal(readFileSync(join(root,'app.py'),'utf8'),'first second');
+  assert.equal(readFileSync(join(root,'expected.txt'),'utf8'),'second');
+});
+
+test('direct follow-up keeps the complete current goal within the encoded inference budget',async t=>{
+  const {a:root}=setup(t);
+  const previousGoal='旧要求𠮷'.repeat(3800),goal='复核"最终值"'.repeat(2000);
+  const controller={async run(model,input){
+    assert.ok(Buffer.byteLength(input)<=65536);
+    const payload=JSON.parse(input.slice(input.indexOf('\n')+1));
+    assert.equal(payload.goal,goal);
+    assert.equal(payload.previousGoalTruncated,true);
+    assert.ok(payload.previousGoal && previousGoal.startsWith(payload.previousGoal));
+    assert.ok(payload.previousGoal.isWellFormed());
+    return {status:'completed',answer:JSON.stringify({externalRead:{path:'/outside/data',reason:'check'}})};
+  }};
+  assert.ok((await runDirectWork({controller,root,goal,previousGoal,files:[]})).resolutionRequired);
+  await assert.rejects(runDirectWork({controller,root,goal:'\u0001'.repeat(16000),files:[]}),{name:'Error',message:/input|budget|limit/i});
+});

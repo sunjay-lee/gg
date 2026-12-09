@@ -45,6 +45,6 @@ export function readWorkspacePolicy(directory, fallback) {
 
 export function workspaceCapabilities(root) {
   const kind = workspaceKind(root);
-  return {kind, investigation:true, createOutputs:true, replaceExisting:kind === 'plain_dir' ? 'explicit_per_file' : false,
-    execute:'workspace_offline_python3',additionalRuntimes:['node','sh'], candidateFlow:kind === 'git_root'};
+  return {kind, investigation:true, createOutputs:true, replaceExisting:kind==='git_root'?'candidate':'checked_direct',
+    execute:'local_user',additionalRuntimes:['node','sh'], candidateFlow:kind === 'git_root'};
 }

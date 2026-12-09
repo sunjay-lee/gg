@@ -16,20 +16,34 @@ export function supportsBackgroundWait(job) {
 }
 const jobPattern = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$';
 const commitPattern = '^(?:[0-9a-f]{40}|[0-9a-f]{64})$';
+export const retryReviewSchema = {
+  type: 'string', pattern: commitPattern,
+  description: 'Retry an unavailable independent review of this exact candidate SHA. Omit goal and attachments. For new requirements send goal instead.'
+};
+export function validTaskInput(args) {
+  if (!('retry_review' in args)) return typeof args.goal === 'string' && !!args.goal.trim() && args.goal.length <= 16000;
+  return ['fixer','designer'].includes(args.role) && typeof args.retry_review === 'string' &&
+    new RegExp(commitPattern).test(args.retry_review) &&
+    !['goal','amend','files','verify_files','replace_files','candidate'].some(key => key in args);
+}
 export const verifyFilesSchema = {
   type: 'array', maxItems: 20, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 1024 },
   description: 'Fixer follow-up only: optional read-only candidate paths. Omit for discovery. Leave files unset to keep the original write scope.'
 };
-export function validReplaceFiles(role, paths) {
-  return ['fixer','designer'].includes(role) && Array.isArray(paths) && paths.length <= 9 &&
-    new Set(paths).size === paths.length && paths.every(name =>
-      typeof name === 'string' && /^[\p{L}\p{N}_][\p{L}\p{N}_. -]{0,119}$/u.test(name));
+export function allowedProjectPath(path) {
+  return typeof path === 'string' && path.length<=4096 && !/[\\\p{Cc}]/u.test(path)
+    && path.split('/').every(part=>part && (!part.startsWith('.') ||
+      /^\.(?:github|gitlab|circleci|clang-format|clang-tidy|editorconfig|gitignore|dockerignore|prettierrc|eslintrc|pre-commit-config|cmake-format)(?:\.(?:json|ya?ml|js|cjs|toml))?$/i.test(part))
+      && !['node_modules','vendor','__pycache__','venv'].includes(part)
+      && !/^(?:.*[._-])?(?:secrets?|credentials?|tokens?|passwords?|api[_-]?key|id_(?:rsa|ed25519|ecdsa|dsa))(?:\..*)?$|\.(?:pem|key|p12|pfx|kdbx)$/i.test(part));
 }
-export function validFixerPaths(paths) {
-  return Array.isArray(paths) && paths.length <= verifyFilesSchema.maxItems &&
-    new Set(paths).size === paths.length && paths.every(path => typeof path === 'string' && path.length <= 1024 &&
-      !/[\\:\x00-\x1f\x7f]|secret|credential|token|password|\.pem$|\.key$/iu.test(path) &&
-      path.split('/').every(part => part && !part.startsWith('.') && !['vendor', 'node_modules'].includes(part)));
+export function validReplaceFiles(role,paths){
+  return ['fixer','designer'].includes(role)&&Array.isArray(paths)&&new Set(paths).size===paths.length&&
+    paths.every(p=>allowedProjectPath(p)&&!p.includes(':'));
+}
+export function validFixerPaths(paths){
+  return Array.isArray(paths)&&paths.length<=verifyFilesSchema.maxItems&&new Set(paths).size===paths.length&&
+    paths.every(p=>allowedProjectPath(p)&&p.length<=1024&&!p.includes(':'));
 }
 export function validVerifyFiles(role, paths) {
   return role === 'fixer' && validFixerPaths(paths);
@@ -52,14 +66,14 @@ export function supportsRoleProvider(role, provider) {
   if (role === 'fixer') return provider === 'codex';
   return provider === 'antigravity' || provider === 'codex';
 }
-export const evidenceFeedback = 'If an assumption or suggested command conflicts with the evidence, identify the discrepancy and its source. Ask the coordinator for the smallest missing observation that would resolve it. On follow-up, use the new evidence to confirm or revise the finding. Claim execution only when actually observed.';
+export const evidenceFeedback = 'If an assumption or suggested command conflicts with the evidence, identify the discrepancy and its source. Ask the coordinator for the smallest missing observation that would resolve it. On follow-up, use the new evidence to confirm or revise the finding. Separate observed results, inferences and gaps. Cite evidenceId for executed checks.';
 export const roleGuidance = {
   designer: 'Start with the audience and the interaction goal. Respect an existing design system. Inspect visual hierarchy, typography, color, spacing, responsive layout, focus, errors, and motion. Distinguish implementation from design review. Return actionable design specifications and scoped implementation suggestions with file references. Separate observed UI from inferences.',
   fixer: 'Prepare a bounded candidate for the explicitly selected files. Honor the original baseline and incorporate independent review findings on rework.',
   observer: 'Examine supplied visual evidence. Describe what is directly visible, its location and uncertainty. Report unreadable attachments instead of guessing from a filename or prompt.',
   explorer: 'Trace the relevant implementation and documentation. Return concrete file references, observed facts, and open questions. When a linked image or PDF could change the answer, identify the exact path and visual question for the coordinator. On follow-up reconcile the returned observation with the original text.',
   oracle: 'Advise on difficult debugging and architectural decisions. Compare alternatives, constraints and failure modes, then recommend the simplest defensible option.',
-  reviewer: 'Independently verify claims against the supplied evidence. Report discrepancies, boundary cases and the checks supporting your conclusion.'
+  reviewer: 'Independently verify claims against the supplied evidence. Separate blocking defects within the user scope from optional improvements. Cite checks and remaining gaps.'
 };
 export const nativeTiers = ['inherit', 'flash', 'pro'];
 export const bindingSchema = { oneOf: [
@@ -69,10 +83,23 @@ export const bindingSchema = { oneOf: [
 ] };
 
 export const writerLimits = {maxFiles:20,maxFileBytes:16000,maxDiffBytes:48000,trackedUtf8Only:true,canCreate:false,canDelete:false};
-export const writerDescription = 'Writers: edit up to 20 existing tracked UTF-8 files, 16000 bytes/file, 48000 bytes/diff. Omit files for discovery; no create/delete.';
+export const deliverySchema={enum:['candidate','direct','draft'],description:'For draft only choose draft. Otherwise omit: Git root uses a reviewed candidate, ordinary folders write back after checks.'};
+export const resumeDeliverySchema={enum:['draft','direct'],description:'Ordinary folder only. Draft stays held unless the user requests delivery: then choose direct on this job.'};
+export function validDelivery(args,continuing){
+  const writer=args.role==='fixer'||args.role==='designer'&&(continuing||args.implementation===true);
+  return writer&&!args.amend&&!('retry_review' in args)&&(continuing?resumeDeliverySchema:deliverySchema).enum.includes(args.delivery);
+}
+export const writerDescription = 'Fixer or implementing Designer: omit files for autonomous discovery. Use delivery=draft for draft-only requests, including ordinary folders.';
 
 // 只把本地识别的失败类别带入面板，原始异常可能含路径或进程输出。
 export const writerErrors = Object.freeze({
+  direct_recovery:'写回时文件发生竞争，请检查任务 backup 目录中的原件。',
+  unsafe_cache:'任务目录不可用，请检查目录身份和权限。',
+  direct_cross_device:'写回暂存与目标不在同一文件系统，已停止。',
+  direct_draft_missing:'原任务草稿已清除，未写回。请确认需求后重新创建草稿。',
+  direct_draft_conflict:'原文件与草稿基线冲突。已保留草稿，没有覆盖用户文件。',
+  direct_unverified_draft:'验证未完成或失败未解释。草稿已保存，请回原任务续问并重新验证，尚未写回。',
+  direct_unverified:'最后一次修改后没有成功的验证，未交付。请在原任务验证最终改动。',
   direct_invalid:'执行计划或输入不符合普通目录文本任务的要求。',
   direct_denied:'本机用户拒绝本轮执行。',
   direct_expired:'本轮执行授权已过期。',
@@ -81,6 +108,9 @@ export const writerErrors = Object.freeze({
   direct_execution_failed:'脚本执行失败，请核对命令退出状态。',
   direct_missing_output:'脚本未生成全部声明的 UTF-8 文本输出。',
   workspace_busy:'同一工作区或父子目录已有写入任务，请待其结束后重试。',
+  oversized_build_input:'工程含超过 64 MiB 的单个构建输入，请检查大文件依赖。',
+  engineering_rpc:'工程执行器未完成本轮调用，请核对账号、模型及 App Server 状态。',
+  engineering_identity:'模型或线程身份有变化，已终止本轮。',
   candidate_stale: '候选已换版或已有审批决定，请读取最新状态。',
   candidate_file_missing: '指定文件不在该候选的普通文件中。',
   invalid_verification_input: '补验需要候选中的合规文本文件和有效的检查程序。',

@@ -28,7 +28,7 @@ export function stage() {
   json(join(state, 'config.json'), { key: randomBytes(32).toString('hex'), roots });
   for (const f of ['cli.mjs', 'runtime.mjs', 'README.md']) copyFileSync(join(source, f), join(pkg, f));
   const files = ['backend/dispatch-binding.mjs', 'backend/route-bound-dispatch.mjs',
-    'plugin/mcp/server.mjs', 'plugin/mcp/background-client.mjs', 'plugin/mcp/presets.mjs', 'plugin/mcp/roles.mjs', 'plugin/mcp/siwc-run.mjs',
+    'plugin/mcp/server.mjs', 'plugin/mcp/task-activity.mjs', 'plugin/mcp/project-scratch.mjs', 'plugin/mcp/background-client.mjs', 'plugin/mcp/presets.mjs', 'plugin/mcp/roles.mjs', 'plugin/mcp/siwc-run.mjs',
     'plugin/agents/gg-explorer-flash.md'];
   for (const f of files) {
     const target = f.startsWith('plugin/agents/') ? 'agents/gg-explorer-flash.md' : f;

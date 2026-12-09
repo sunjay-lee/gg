@@ -48,6 +48,11 @@ test('Fixer follow-up signs read-only hints separately from the write scope', t 
   const stamp=issueConversationToolDispatch(config,ctx);
   assert.throws(()=>consumeConversationToolDispatch(config,{...ctx,args:{...args,stamp,verify_files:['other.sql']}}));
   assert.deepEqual(consumeConversationToolDispatch(config,{...ctx,args:{...args,stamp}}).args,args);
+  const retry=cleanArgs('team_continue',{role:'fixer',job_id:args.job_id,retry_review:'a'.repeat(40)});
+  assert.throws(()=>cleanArgs('team_continue',{...retry,goal:'Change the result'}));
+  const ticket=issueConversationToolDispatch(config,{...ctx,args:retry});
+  assert.throws(()=>consumeConversationToolDispatch(config,{...ctx,args:{...retry,retry_review:'b'.repeat(40),stamp:ticket}}));
+  assert.deepEqual(consumeConversationToolDispatch(config,{...ctx,args:{...retry,stamp:ticket}}).args,retry);
   const denied={dispatch:'scope_expansion_denied',started:false,role:'fixer',instructions:'Retry the original job.'};
   assert.deepEqual(receipt({structuredContent:denied},'team_continue').structuredContent,denied);
 });
@@ -360,3 +365,54 @@ for (const role of ['fixer', 'designer']) {
     }
   });
 }
+test('formal review, user approval and advisory inspection remain distinct',()=>{
+  const id='12345678-1234-4123-8123-123456789012',commit='a'.repeat(40);
+  const project=j=>receipt({structuredContent:{id,status:'completed',...j}},'team_status').structuredContent;
+  const candidate={engineering:true,commit,verification:{commit,status:'completed'},review:{commit,complete:true,verdict:'unavailable'}};
+  const r=project({role:'fixer',candidate});
+  assert.equal(r.applyReady,false);assert.equal(r.reviewRecovery.arguments.retry_review,commit);
+  candidate.review.verdict='accept';
+  assert.equal(project({role:'designer',candidate}).applyReady,true);
+  assert.equal(project({role:'designer',candidate}).requiresUserApproval,true);
+  candidate.review.commit='b'.repeat(40);
+  assert.equal(project({role:'fixer',candidate}).applyReady,false);
+  const a=project({role:'reviewer',reviewTarget:{fixer_job_id:id,commit}});
+  assert.ok(a.advisoryOnly);assert.equal(a.updatesFormalReview,false);
+});
+test('engineering wake keeps the summary while status retains longer command evidence',()=>{
+  const original={command:'test',stdout:'a'.repeat(3000),summary:'confirmed'};
+  const reply={structuredContent:{engineering:true,status:'completed',currentAssistantMessages:[JSON.stringify(original)]}};
+  const read=name=>JSON.parse(receipt(reply,name).structuredContent.currentAssistantMessages[0]);
+  assert.deepEqual(read('team_status'),original);
+  const brief=read('team_explorer_wait');
+  assert.ok(brief.stdout.length<512);assert.equal(brief.summary,'confirmed');assert.equal(brief.detail,'team_status');
+});
+test('draft and release are signed per turn and cannot be interchanged',t=>{
+  const root=realpathSync(mkdtempSync('/tmp/gg-draft-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const config={key:randomBytes(32),roots:[root],ledger:root,toolNames};
+  const id='12e4567a-1234-4321-8765-030102030405';
+  for(const name of ['team_run','team_continue']){
+    const initial=name==='team_run';
+    const args=cleanArgs(name,{role:'designer',goal:'Check',delivery:'draft',...(initial?{title:'Draft',implementation:true}:{job_id:id})});
+    const ctx={workspacePaths:[root],conversationId:'draft-test',toolName:toolNames[name],args};
+    const stamp=issueConversationToolDispatch(config,ctx);
+    assert.throws(()=>consumeConversationToolDispatch(config,{...ctx,args:{...args,delivery:'direct',stamp}}));
+    assert.equal(consumeConversationToolDispatch(config,{...ctx,args:{...args,stamp}}).args.delivery,'draft');
+    assert.throws(()=>cleanArgs(name,{...args,role:'explorer'}));
+    if(!initial)assert.throws(()=>cleanArgs(name,{...args,amend:true}));
+  }
+  const r=receipt({structuredContent:{id,role:'fixer',status:'completed',engineering:true,delivery:'direct',holdDraft:true,draftRetained:true,resolutionRequired:true}},'team_explorer_wait').structuredContent;
+  assert.equal(r.delivery,'draft');assert.equal(r.draftRetained,true);assert.match(r.validationHint,/delivery=direct/);
+});
+test('a passed draft check does not imply writeback or Git integration',()=>{
+  const project=data=>receipt({structuredContent:{role:'fixer',engineering:true,status:'completed',...data}},'team_explorer_wait').structuredContent;
+  const source={view:'draft',version:1,changedCount:1};
+  const draft=project({delivery:'direct',resolutionRequired:true,draftRetained:true,holdDraft:true,
+    deliveryEvidence:{state:'draft',verified:true,source,paths:['x']}});
+  assert.equal(draft.verificationStatus,'passed');assert.equal(draft.deliveryState,'draft');
+  assert.equal(draft.writebackChecked,undefined);assert.equal(draft.checkedSource.view,'draft');
+  const final=project({delivery:'direct',deliveryEvidence:{state:'written',verified:true,source,paths:['x'],writebackChecked:true}});
+  assert.equal(final.deliveryState,'written');assert.equal(final.writebackChecked,true);
+  assert.equal(final.checkedSource.view,'draft');
+});

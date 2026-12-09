@@ -56,6 +56,7 @@ export function createPaneReplay({ roots, rootAllowed, maxEntries = 32, maxBytes
       if (!binding || binding.blocked || binding.key !== id.key || !serialized) return;
       return JSON.parse(serialized);
     },
+    forget(owner) {remove(owner.toLowerCase());},
     clear() { disabled = true; bindings.clear(); receipts.clear(); bytes = 0; },
   });
 }

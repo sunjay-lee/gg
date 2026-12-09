@@ -92,7 +92,7 @@ test('Fixer proposals are limited to committed scoped files, reworked from C1, i
   const c2=await runScopedFixer({...args,previous,goal:'Repair the cited error.'});
   assert.equal(c2.candidate.review.verdict,'unavailable');
   badReview=false;
-  const retry=await runScopedFixer({...args,previous:{...previous,candidate:c2.candidate}});
+  const retry=await runScopedFixer({...args,retryReview:c2.candidate.commit,previous:{...previous,candidate:c2.candidate}});
   assert.equal(turns,2);
   assert.equal(retry.candidate.commit,c2.candidate.commit);
   assert.equal(retry.candidate.review.verdict,'accept');
@@ -119,6 +119,15 @@ test('Fixer proposals are limited to committed scoped files, reworked from C1, i
   assert.match(prompts[4].originalGoal,/first requirement[\s\S]*second requirement/);
   assert.equal(prompts[4].goal,'third requirement');
   assert.match(prompts[5].goal,/first requirement[\s\S]*second requirement[\s\S]*third requirement/);
+  badReview=true;
+  const missedReview=await runScopedFixer({...args,jobId:cumulative.jobId,previous:{...previous,candidate:lastCandidate}});
+  assert.equal(missedReview.candidate.review.verdict,'unavailable');
+  badReview=false;
+  const changed=await runScopedFixer({...cumulative,goal:'Use the revised requirement',previous:{...previous,candidate:missedReview.candidate}});
+  assert.equal(prompts.at(-2).goal,'Use the revised requirement');
+  assert.match(prompts.at(-1).goal,/Use the revised requirement/);
+  assert.notEqual(changed.candidate.commit,missedReview.candidate.commit);
+  assert.equal(changed.candidate.review.verdict,'accept');
   const instructions=activeInstructions('Use old requirement');
   const correctedFixer=await runScopedFixer({...args,goal:'Use old requirement',jobId:randomUUID(),instructions,
     controller:{ async run(model,input){
@@ -182,11 +191,11 @@ test('normal scoped stdio entry retries a failed rework on the original candidat
   const root=join(dir,'repo'),state=join(dir,'state'),pkg=join(dir,'package'),backend=join(pkg,'backend');
   for(const path of [root,state,pkg,backend,join(pkg,'plugin'),join(dir,'subscription')])await mkdir(path,{mode:0o700});
   await cp(new URL('../plugin/mcp',import.meta.url),join(pkg,'plugin/mcp'),{recursive:true});
-  for(const name of ['scoped-fixer','fixer-verifications','explorer-project','project-command','workspace-policy','review-packet','review-result','run-review','task-store']){
+  for(const name of ['scoped-fixer','fixer-verifications','explorer-project','project-command','host-command','workspace-policy','review-packet','review-result','run-review','task-store']){
     await cp(new URL('../backend/'+name+'.mjs',import.meta.url),join(backend,name+'.mjs'));
   }
   await writeFile(join(backend,'siwc-session-controller.mjs'), `
-    let fixerTurns=0, designerTurns=0, reviewTurns=0;
+    let fixerTurns=0, designerTurns=0, reviewTurns=0, reviewRetried=false;
     export function createSiwcSessionController(){return {close(){}, status(){return {activeId:'same-account'}},async run(model,input,options){
       if (options.expectedRegistrationId !== 'same-account') throw Error('Wrong registration');
       if(input.startsWith('Read-only explorer.')){
@@ -210,6 +219,10 @@ test('normal scoped stdio entry retries a failed rework on the original candidat
       if(model==='design') {
         if(++designerTurns===2)return {status:'unavailable',reason:'request_failed'};
         return {status:'completed',registrationId:'same-account',reportedModel:model,answer:JSON.stringify([{path:'answer.txt',content:designerTurns===1?'design one':'design three'}])};
+      }
+      if (model==='review' && !reviewRetried && payload.goal==='retry exact fixture') {
+        reviewRetried=true;
+        return {status:'unavailable',reason:'request_failed'};
       }
       const changed=payload.diff?.find(([,text])=>text==='+41');
       const result=model==='fix'?[{path:'answer.txt',content:fixerTurns===1?'41\\n':'42\\n'}]:
@@ -282,6 +295,15 @@ test('normal scoped stdio entry retries a failed rework on the original candidat
   assert.equal(retried.id,first.id);assert.equal(retried.status,'completed');assert.equal(retried.candidate.review.verdict,'accept');
   assert.deepEqual(retried.retainedDialogue.turns.map(turn=>turn.status),['completed','failed','completed']);
   await call('team_set_preset',{preset:'Team'});
+  const unavailable=await notification(await call('team_run',{...args,goal:'retry exact fixture'}));
+  assert.equal(unavailable.candidate.review.verdict,'unavailable');
+  const reviewOnly={role:'fixer',job_id:unavailable.id,retry_review:unavailable.candidate.commit};
+  await assert.rejects(call('team_continue',{...reviewOnly,goal:'change the result'}));
+  await assert.rejects(call('team_continue',{...reviewOnly,retry_review:'0'.repeat(40)}));
+  const same=await notification(await call('team_continue',reviewOnly));
+  assert.equal(same.id,unavailable.id);
+  assert.equal(same.candidate.commit,unavailable.candidate.commit);
+  assert.equal(same.candidate.review.verdict,'accept');
   await writeFile(join(root,'answer.txt'),'unrelated working tree content');
   const candidate = { fixer_job_id:first.id, commit:first.candidate.commit };
   const request = { role:'reviewer', goal:'Inspect the specified candidate.', candidate };

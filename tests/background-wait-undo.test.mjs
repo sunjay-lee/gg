@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
@@ -29,14 +29,14 @@ test('full background and control queues preserve status, cancellation and task 
     const scope = createHash('sha256').update('agent-team/conversation/v1\0'+conversationId).digest('hex');
     const disabled = {provider:'disabled'};
     presetStore(root,config.stateDir,scope).save({preset:'test',bindings:{explorer:disabled, oracle:disabled,
-      fixer:{provider:'codex',model:'writer'}, reviewer:{provider:'codex',model:'reviewer'}}});
+      designer:{provider:'codex',model:'writer'},fixer:{provider:'codex',model:'writer'}, reviewer:{provider:'codex',model:'reviewer'}}});
   }
   const trace = join(config.stateDir,'lifecycle-probe.jsonl');
   writeFileSync(trace,'',{mode:0o600});
   const gate = join(dir,'finish');
   // 只替换模型传输，候选生成、独立审查、签名、两层 stdio 和任务记录均走安装包。
   writeFileSync(join(dest,'backend/siwc-session-controller.mjs'),`
-    import { existsSync } from 'node:fs';
+    import { existsSync, writeFileSync } from 'node:fs';
     import { setTimeout as delay } from 'node:timers/promises';
     export function createSiwcSessionController(){return {
       status(){return {activeId:'account'}},close(){},
@@ -44,7 +44,12 @@ test('full background and control queues preserve status, cancellation and task 
         while(!existsSync(${JSON.stringify(gate+'.catalog')})) await delay(10);
         return {status:'ready',models:[]};
       },
-      async run(model){
+      async run(model,input,{signal}={}){
+        if(existsSync(${JSON.stringify(gate)}+'.pause-'+model)){
+          writeFileSync(${JSON.stringify(gate)}+'.entered-'+model,'');
+          while(!signal.aborted) await delay(10);
+          signal.throwIfAborted();
+        }
         while(!existsSync(${JSON.stringify(gate)})) await delay(10);
         const reply = model==='writer' ? [{path:'answer.txt',content:'revised'}] : {verdict:'accept',findings:[]};
         return {status:'completed',registrationId:'account',reportedModel:model,answer:JSON.stringify(reply)};
@@ -101,8 +106,8 @@ test('full background and control queues preserve status, cancellation and task 
   for (let i=0;i<16;i++) send({id:60+i,method:'tools/call',params:{name:'team_model_catalog_read',arguments:{}}});
   send({id:80,method:'ping'});
   assert.equal((await next()).error.code,-32000);
-  // 已满时显式取消仍到达角色校验。Fixer 拒绝 Explorer 取消，原任务继续。
-  call(81,'team_explorer_cancel',{job_id:job.id,turn:1});
+  // 队列满时显式取消仍到达轮次校验。错误轮次不能终止原任务。
+  call(81,'team_explorer_cancel',{job_id:job.id,turn:2});
   const refused = await next();
   assert.equal(refused.id,81);
   assert.equal(refused.error.code,-32602);
@@ -128,6 +133,35 @@ test('full background and control queues preserve status, cancellation and task 
   assert.deepEqual(delivered,new Set(expectedJobs.keys()));
   send({id:9,method:'ping'});
   assert.equal((await next()).id,9);
+  let requestId=110;
+  const perform=async(name,args)=>{
+    const id=requestId++;call(id,name,args);
+    const response=await next();assert.equal(response.id,id);return response.result.structuredContent;
+  };
+  const completed=await perform('team_explorer_cancel',{job_id:job.id,turn:1});
+  assert.equal(completed.status,'completed');
+  for (const [role,pause,extra] of [
+    ['fixer','writer',{}], ['designer','reviewer',{implementation:true}],
+    ['reviewer','reviewer',{candidate:{fixer_job_id:job.id,commit:completed.candidate.commit}}]
+  ]) {
+    writeFileSync(gate+'.pause-'+pause,'');
+    const running=await perform('team_run',{role,title:'Cancel check',goal:'Check cancellation',
+      ...(role==='reviewer'?{}:{files:['answer.txt']}),...extra});
+    assert.equal(running.status,'running');
+    const deadline=Date.now()+3500;
+    while (!existsSync(gate+'.entered-'+pause) && Date.now()<deadline) await new Promise(r=>setTimeout(r,10));
+    assert.ok(existsSync(gate+'.entered-'+pause));
+    const cancelled=await perform('team_explorer_cancel',{job_id:running.id,turn:1});
+    assert.equal(cancelled.status,'cancelled');
+    const stored=JSON.parse(readFileSync(join(config.stateDir,running.id+'.json'),'utf8'));
+    assert.equal(stored.status,'cancelled');
+    assert.equal(existsSync(join(config.stateDir,running.id+'.lock')),false);
+    if(role==='designer'){
+      assert.ok(stored.candidate.commit);
+      assert.equal(git('rev-parse','refs/gg/candidate-checkpoints/'+stored.candidate.id).toString().trim(),stored.candidate.commit);
+    } else assert.equal(stored.candidate,undefined);
+    rmSync(gate+'.pause-'+pause);rmSync(gate+'.entered-'+pause);
+  }
   const events = readFileSync(trace,'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(events.filter(e=>e.event==='wait-detached').length,2);
 });

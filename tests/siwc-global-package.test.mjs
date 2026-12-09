@@ -86,7 +86,7 @@ test('opt-in staged package isolates credentials and exposes only safe UI metada
     assert.deepEqual(events.map(e=>e.event),['SessionStart','cancel-notification']);
     assert.ok(events[0].identifiers.branchId && events[1].request);
     assert.deepEqual(listed.map(t => t.name), ['team_run', 'team_status', 'team_continue',
-      'team_history', 'team_activity_read', 'team_preset_begin', 'team_preset_apply',
+      'team_history', 'team_history_maintenance', 'team_activity_read', 'team_preset_begin', 'team_preset_apply',
       'team_model_catalog_read', 'team_account_status_read', 'team_template_begin', 'team_template_apply', 'team_pending_config', 'team_template_catalog_read', 'team_explorer_wait', 'team_explorer_cancel', 'team_account_connect_start']);
     assert.deepEqual(listed.at(-1)._meta.ui.visibility, ['app']);
     async function call(name, args = {}) {
