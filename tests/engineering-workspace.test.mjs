@@ -25,6 +25,7 @@ test('same Fixer iterates, freezes a large change and independently builds only 
   write('password.txt','private');git('add','.');
   git('-c','user.name=test','-c','user.email=t@test','commit','-qm','base');
   write('main.cpp','uncommitted');
+  mkdirSync(join(root,'.deps'));write('.deps/guide.md','reference');
   const job={id:randomUUID(),goal:'fix',requestedModel:'fix',requestedEffort:'high'};
   const signal=new AbortController().signal;
   const build='cmake -S . -B /build && cmake --build /build && /build/check';
@@ -33,8 +34,11 @@ test('same Fixer iterates, freezes a large change and independently builds only 
     onCheckpoint(){},onThread(id){job.engineeringThread=id;},
     async turn({model,effort,threadId,onThread,lookup,tools}){
       const call=(name,args)=>lookup({name,arguments:JSON.stringify(args)},signal);
-      const command=command=>call('run_build_or_test',{command});
+      const command=command=>call('run_build_or_test',{verifies:'CMake build and executable',command});
       if(model==='fix'){
+        const ref=await call('read_file',{path:'.deps/guide.md',view:'worktree'});
+        assert.equal(ref.lines[0][1],'reference');assert.equal(ref.source.referenceOnly,true);
+        assert.ok((await call('read_file',{path:'.deps/guide.md'})).error);
         if(threadId){
           assert.equal(threadId,'same');
           assert.equal((await command('test -f /build/CMakeCache.txt')).exitCode,0);
@@ -56,6 +60,7 @@ test('same Fixer iterates, freezes a large change and independently builds only 
         return 'compiled';
       }
       reviewCount++;
+      assert.ok((await call('read_file',{path:'.deps/guide.md',view:'worktree'})).error);
       assert.equal(effort,'medium');
       assert.ok(!tools.some(t=>t.name==='edit_file'));
       assert.ok((await call('edit_file',{path:'main.cpp'})).error);
@@ -137,7 +142,7 @@ test('a missing diff page or a failed command cannot approve an engineering cand
       }
       if(++reviews>1)await call('read_diff',{});
       const failed=await call('run_build_or_test',{command:'exit 1'});
-      const passed=await call('run_build_or_test',{command:'grep new a.txt'});
+      const passed=await call('run_build_or_test',{verifies:'fixture result',command:'grep new a.txt'});
       if(reviews===3){
         assert.equal((await call('resolve_check',{failed:'old',passed:passed.log,reason:'old'})).error,'invalid_evidence');
         assert.equal((await call('resolve_check',{failed:failed.log,passed:passed.log,reason:'Equivalent content check after probe'})).resolved,failed.log);

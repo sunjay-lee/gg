@@ -237,7 +237,9 @@ test('normal scoped stdio entry retries a failed rework on the original candidat
   const store=presetStore(root,state,scope);
   const disabled={provider:'disabled'};
   const bindings={explorer:disabled,oracle:disabled,observer:disabled,designer:disabled,fixer:{provider:'codex',model:'fix'},reviewer:disabled};
-  assert.throws(()=>store.save({preset:'Disabled reviewer',bindings}),/Fixer/);
+  store.save({preset:'Disabled reviewer',bindings});
+  assert.equal(store.binding('reviewer').provider,'disabled');
+  assert.throws(()=>store.save({preset:'No model',bindings:{...bindings,fixer:{provider:'codex',model:null}}}),/Fixer/);
   store.save({preset:'Draft',bindings:{...bindings,fixer:disabled}});
   function openConversation(owner) {
     const proc=spawn(process.execPath,[join(pkg,'plugin/mcp/server.mjs')],{cwd:root,env:{...process.env,

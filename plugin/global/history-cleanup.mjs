@@ -153,6 +153,7 @@ export function createHistoryCleanup(directory) {
         if(cache && (job.engineering||job.engineeringReview))removeEngineeringCache(directory,job);
         if(cache && !missingLocalProject(job.project))removeTaskCache(job);
         if(existsSync(parent))rmSync(join(parent,row.id),{recursive:true,force:true});
+        rmSync(join(directory,row.id+'.checks'),{recursive:true,force:true});
         unlinkSync(join(directory,file));removed++;onRemoved?.(row.id);
       }catch{skipped++;}
       finally{if(owned)unlinkSync(lock);}

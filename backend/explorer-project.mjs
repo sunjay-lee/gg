@@ -10,10 +10,10 @@ import { promisify } from 'node:util';
 
 const runFile = promisify(execFile);
 const maxFile = 2 * 1024 * 1024;
-import {allowedProjectPath} from '../plugin/mcp/roles.mjs';
-export {allowedProjectPath};
+import {allowedProjectPath,allowedReadPath} from '../plugin/mcp/roles.mjs';
+export {allowedProjectPath,allowedReadPath};
 export async function bytesAt(root,path,limit=maxFile,binary=false) {
-  if (!allowedProjectPath(path)) throw Error('Invalid project path');
+  if (!allowedReadPath(path)) throw Error('Invalid project path');
   const parts = path.split('/');
   const directory = fs.O_DIRECTORY | fs.O_NOFOLLOW;
   let handle = await open(root, directory);
@@ -100,13 +100,39 @@ function tool(name,description,properties,required=[]) {
   return {type:'function',name,description,parameters:{type:'object',properties,required,additionalProperties:false}};
 }
 export const projectTools = [
-  tool('project_command',nativeCommands()?'Run a local shell check on a copy of the selected files. Read-only role. Use $GG_PROJECT for the host root, $GG_BASE and $GG_INDEX for Git comparisons, $GG_SCRATCH for temporary files. Do not change project files or access unrelated data.':'Run offline sh, Node, Python or Git diff on read-only project text. /work is worktree or HEAD; /base holds the same selected paths from HEAD, /index from Git staging (stage 0). Use git diff --no-index /base /work (exit 1 means differences), $GG_REVISION for commit. /tmp is writable. Use $GG_SCRATCH when set for fixtures and intermediate results retained across this task. Select files for large projects. For missing dependencies or outside access report action, reason and impact to the supervisor.',{command:string,files:{type:'array',items:string},view:{enum:['worktree','head'],type:'string'}},['command']),
+  tool('project_command',nativeCommands()?'Use Bash for read-only investigation at the project root by default. With files, use selected copies and $GG_BASE/$GG_INDEX for Git comparisons. Use $GG_SCRATCH for temporary files. Do not change project files or access unrelated data.':'Run offline sh, Node, Python or Git diff on read-only project text. /work is worktree or HEAD; /base holds the same selected paths from HEAD, /index from Git staging (stage 0). Use git diff --no-index /base /work (exit 1 means differences), $GG_REVISION for commit. /tmp is writable. Use $GG_SCRATCH when set for fixtures and intermediate results retained across this task. Select files for large projects. For missing dependencies or outside access report action, reason and impact to the supervisor.',{command:string,files:{type:'array',items:string},view:{enum:['worktree','head'],type:'string'}},['command']),
   tool('verify_python',nativeCommands()?'Run local Python 3 on selected file copies. Report actual checks and output.':'Run Python 3 without external network access. Selected project text files keep their relative paths in a read-only working directory. Project dependencies, other runtimes and browsers may be unavailable. Print evidence to stdout and inspect the exit status.',{files:{type:'array',items:string},code:string},['files','code']),
   tool('list_directory','List children of a project directory. Start at ".". Use returned offset for another page.',{path:string,offset:integer}),
-  tool('search_text','Find literal text in project files under an optional directory. Results have paths and line numbers. Continue with nextFile.',{query:string,path:string,offset:integer},['query']),
+  tool('search_text','Find literal text in project files under an optional directory. Results have paths and line numbers. Continue with nextFile. Set include_ignored=true to search a specific on-disk directory including ignored files.',{query:string,path:string,offset:integer,include_ignored:{type:'boolean'}},['query']),
   tool('read_file','Read numbered lines of a project text file, starting at line 1 by default. Continue with nextLine. For a clipped line, pass that line and its nextColumn (zero based).',{path:string,column:integer,line:{type:'integer',minimum:1}},['path']),
 ];
-export async function projectPaths(root,signal,plain=false) {
+// 显式浏览只打开目标目录，不遍历整个工程。逐段固定目录句柄，不穿过符号链接。
+async function openDirectory(root,path){
+  const flags=fs.O_DIRECTORY|fs.O_NOFOLLOW;
+  let handle=await open(root,flags);
+  try{
+    if(path!=='.')for(const name of path.split('/')){
+      const child=await open('/proc/self/fd/'+handle.fd+'/'+name,flags);
+      await handle.close();handle=child;
+    }
+    return handle;
+  }catch(error){await handle.close();throw error;}
+}
+async function listChildren(root,path,offset,signal){
+  const handle=await openDirectory(root,path);
+  const entries=[];
+  try{
+    const dir=await opendir('/proc/self/fd/'+handle.fd);
+    for await(const entry of dir){
+      signal?.throwIfAborted();
+      if((entry.isFile()||entry.isDirectory())&&allowedReadPath(entry.name,entry.isDirectory()))
+        entries.push(entry.name+(entry.isDirectory()?'/':''));
+    }
+  }finally{await handle.close();}
+  entries.sort();
+  return {entries:entries.slice(offset,offset+80),nextOffset:offset+80<entries.length?offset+80:null};
+}
+export async function projectPaths(root,signal,plain=false,subdir) {
   if (!plain && (process.env.GG_CURRENT_WORKSPACE !== '1' || (await import('./workspace-policy.mjs')).workspaceKind(root)==='git_root')) {
     const {stdout} = await runFile('/usr/bin/git',['--no-optional-locks','-c','core.fsmonitor=false','ls-files','--cached','--others','--exclude-standard','-z'],
       {cwd:root,signal,maxBuffer:32*1024*1024,env:{PATH:'/usr/bin:/bin',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}});
@@ -120,7 +146,8 @@ export async function projectPaths(root,signal,plain=false) {
       signal?.throwIfAborted();
 
       const path=prefix+entry.name;
-      if(!allowedProjectPath(path)) continue;
+      if(subdir===undefined?!allowedProjectPath(path):!allowedReadPath(path,entry.isDirectory()))continue;
+      if(subdir!==undefined&&paths.length>=32000){truncated=true;return;}
       if(entry.isFile()) paths.push(path);
       if(entry.isDirectory()) {
         if(depth>=128){truncated=true;continue;}
@@ -129,8 +156,8 @@ export async function projectPaths(root,signal,plain=false) {
       }
     }
   }
-  const handle=await open(root,fs.O_DIRECTORY|fs.O_NOFOLLOW);
-  try {await walk(handle,'',1);} finally {await handle.close();}
+  const handle=await openDirectory(root,subdir??'.');
+  try {await walk(handle,!subdir||subdir==='.'?'':subdir+'/',1);} finally {await handle.close();}
   return {paths:paths.sort(),truncated};
 }
 // 未枚举的路径只查询链接本身，不跟随到工作区之外。
@@ -157,23 +184,28 @@ export async function inspectProject(root,call,signal,listing) {
     if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(k=>!Object.hasOwn(spec.parameters.properties,k)))
       throw Error();
     const path = args.path ?? '.';
-    if (path !== '.' && !allowedProjectPath(path)) throw Error();
+    if(path!=='.'&&!allowedReadPath(path,call.name!=='read_file'))
+      return {error:'Restricted or invalid project path.',reason:'restricted'};
+    if(args.include_ignored!==undefined&&typeof args.include_ignored!=='boolean')throw Error();
     const offset = args.offset ?? 0, line = args.line ?? 1;
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(line) || line < 1) throw Error();
     if(call.name==='project_command')return (await import('./project-command.mjs')).projectCommand(root,args,{signal});
-    const {paths,truncated} = listing ?? await projectPaths(root,signal);
-    if (call.name === 'verify_python') return await verifyPython(args,paths,file => bytesAt(root,file),signal,root);
+    if(!listing&&call.name==='list_directory')return await listChildren(root,path,offset,signal);
+    if(call.name==='verify_python'){
+      const selected=listing?.paths??(Array.isArray(args.files)?args.files.filter(f=>allowedReadPath(f)):[]);
+      return await verifyPython(args,selected,file=>bytesAt(root,file),signal,root);
+    }
     if (call.name === 'read_file') {
       if (!listing && await hasLink(root,path).catch(()=>false)) {
         // 只接受指向同一工程已有普通文件的相对链接，最终仍用固定目录句柄读。
         const dest=relative(root,await realpath(join(root,path)).catch(()=>root));
-        if(!allowedProjectPath(dest)||!paths.includes(dest)||isAbsolute(await readlink(join(root,path)).catch(()=>'/')))
-          return {error:'workspace_symlink_rejected: request the real data file through the supervisor if external access is needed.'};
-        return inspectProject(root,{name:'read_file',arguments:JSON.stringify({...args,path:dest})},signal,{paths,truncated});
+        if(!allowedReadPath(dest)||isAbsolute(await readlink(join(root,path)).catch(()=>'/')))
+          return {reason:'restricted',error:'workspace_symlink_rejected: request the real data file through the supervisor if external access is needed.'};
+        return inspectProject(root,{name:'read_file',arguments:JSON.stringify({...args,path:dest})},signal,{paths:[dest],truncated:false});
       }
-      if (!paths.includes(path)) throw Error();
+      if(listing&&!listing.paths.includes(path))return {error:'Not present in this source version.',reason:'not_in_version'};
       const lines = listing?.verifiedBytes ? listing.verifiedBytes.toString('utf8').split(/\r?\n/) : await textAt(root,path,listing?.limit);
-      if (!lines) throw Error();
+      if(!lines)return {error:'Not a supported single-link text file or exceeds the read limit.',reason:'unsupported'};
       const column = args.column ?? 0;
       if (!Number.isSafeInteger(column) || column < 0) throw Error();
       const clipped = [];
@@ -183,6 +215,9 @@ export async function inspectProject(root,call,signal,listing) {
       });
       return {path,lines:page,clipped,nextLine:line+page.length<=lines.length?line+page.length:null};
     }
+    // 已绑定的候选/草稿只能查其自身文件，绝不从用户目录隐式补入。
+    const expand=args.include_ignored===true||path!=='.'&&!allowedProjectPath(path);
+    const {paths,truncated}=listing??await projectPaths(root,signal,expand,expand?path:undefined);
     const prefix = path === '.' ? '' : path+'/';
     const scoped = paths.filter(p=>p.startsWith(prefix));
     if (call.name === 'list_directory') {
@@ -207,6 +242,7 @@ export async function inspectProject(root,call,signal,listing) {
     return {...(truncated?{truncated:true}:{}),matches,nextFile:i<scoped.length?i:null};
   } catch (error) {
     if (signal?.aborted) throw error;
-    return {error:'Unavailable path, unsupported text file, or invalid arguments. List the parent directory or narrow the search.'};
+    const reason=({ENOENT:'missing',ENOTDIR:'not_directory',ELOOP:'restricted',EACCES:'permission',EPERM:'permission',ERR_ENCODING_INVALID_ENCODED_DATA:'unsupported'})[error.code]??'invalid';
+    return {reason,error:({missing:'Path does not exist.',not_directory:'Expected a directory without symlink components.',restricted:'Unsafe link.',permission:'Permission denied.',unsupported:'Expected UTF-8 text.',invalid:'Invalid arguments or unavailable input.'})[reason]};
   }
 }

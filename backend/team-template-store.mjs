@@ -139,7 +139,7 @@ export function createTeamTemplateStore({ stateDir, ownerId, builtInBindings }) 
     const next = exists ? entries.map(e => e.id === args.name ? entry : e) : [...entries, entry];
     const updated = { entries: next, defaults };
     for (const row of catalog(updated).templates) {
-      if (Object.values(defaults).includes(row.id) && !canActivateBindings(row.bindings)) throw Error('Default team requires a usable Fixer and Reviewer');
+      if (Object.values(defaults).includes(row.id) && !canActivateBindings(row.bindings)) throw Error('Select an exact model for the enabled Fixer');
     }
     return updated;
   }

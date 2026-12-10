@@ -32,13 +32,32 @@ export function historyPage(job,before){
     const valid=Array.isArray(cuts)&&cuts.length&&cuts.every((c,i)=>Array.isArray(c)&&Number.isSafeInteger(c[0])&&Number.isSafeInteger(c[1])&&c[0]>=(i?cuts[i-1][0]+separator.length:0)&&goal.startsWith(separator,c[0])&&c[1]>=(i?cuts[i-1][1]:0)&&c[1]<=items.length);
     if(valid)add('supervisor',goal.slice(0,cuts[0][0]));
     else for(const part of goal.split(separator))add('supervisor',part);
+    // 主管插话可能发生在两次工具调用之间，此时还没有正式答复。
+    const events=Array.isArray(turn.activity)?turn.activity:[];
+    lost ||= !!turn.activityTruncated;
+    function showActivity(after){
+      for(const event of events){
+        if((valid?event.after:0)!==after||typeof event.text!=='string')continue;
+        if(event.kind==='note'){
+          if(!items.some(item=>item.text===event.text))add('expert',event.text);
+        }else{
+          const time=Number.isFinite(event.at)?new Date(event.at).toTimeString().slice(0,8)+'  ':'';
+          add('activity',time+event.text+(event.count>1?' × '+event.count:''));
+        }
+      }
+    }
+    showActivity(0);
     for(let i=0;i<=items.length;i++){
-      if(valid)cuts.forEach(([offset,after],j)=>{if(after===i)add('supervisor',goal.slice(offset+separator.length,cuts[j+1]?.[0]));});
+      if(valid)cuts.forEach(([offset,after],j)=>{
+        if(after!==i)return;
+        add('supervisor',goal.slice(offset+separator.length,cuts[j+1]?.[0]));
+        showActivity(j+1);
+      });
       if(i<items.length)add('expert',items[i].text);
     }
     if(turn.preview && turn.status!=='completed')add(turn.status==='running'?'preview':'partial',turn.preview);
     if(turn.status==='failed'||turn.status==='cancelled')add('status',turn.status==='failed'?'失败':'已取消');
-    if(turn.status==='running'&&!items.length&&!turn.preview)add('status','生成中 · 暂无输出');
+    if(turn.status==='running'&&!items.length&&!turn.preview&&!events.length)add('status','生成中 · 暂无输出');
     lost ||= !!(turn.goal?.truncated||turn.assistantReply?.truncated||items.some(item=>item.truncated));
   }
   const end=before===undefined?rows.length:rows.findIndex(row=>row.key===before);

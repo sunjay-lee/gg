@@ -23,7 +23,8 @@ test('Explorer discovers live Git worktree text and confines file reads', async 
   await link(join(base,'outside'),join(root,'alias'));
   assert.deepEqual((await run('read_file',{path:'tracked'})).lines,[[1,'new']]);
   assert.deepEqual((await run('search_text',{query:'.*'})).matches,[{path:'newfile',hits:[[1,'literal.*']]}]);
-  for (const path of ['../outside','ignored','.hidden','api-token','alias','shortcut'])
+  assert.equal((await run('read_file',{path:'ignored'})).lines[0][1],'literal.*');
+  for (const path of ['../outside','.hidden','api-token','alias','shortcut'])
     assert.ok((await run('read_file',{path})).error,path);
   await writeFile(join(root,'newfile'),'a'.repeat(800)+'end');
   assert.deepEqual((await run('read_file',{path:'newfile'})).clipped,[{line:1,nextColumn:800}]);
@@ -71,4 +72,29 @@ test('project config and local relative links are visible while credentials and 
       assert.equal((await read(name)).lines[0][1],'sample');
     for(const name of ['.env','secret.key','indirect'])assert.ok((await read(name)).error);
   }finally{if(prior===undefined)delete process.env.GG_CURRENT_WORKSPACE;else process.env.GG_CURRENT_WORKSPACE=prior;}
+});
+
+test('ignored guides and hidden project directories are addressable without broadening default searches or snapshots',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'gg-guides-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  execFileSync('git',['init','-q',root]);
+  await writeFile(join(root,'.gitignore'),'docs/\n.deps/\n');
+  for(const dir of ['docs','.deps','.private-build','.gg_team','.ssh','.config']){
+    await mkdir(join(root,dir));
+    await writeFile(join(root,dir,'guide.md'),'historical 29');
+  }
+  const call=(name,args,listing)=>inspectProject(root,{name,arguments:JSON.stringify(args)},undefined,listing);
+  for(const dir of ['docs','.deps','.private-build']){
+    const path=dir+'/guide.md';
+    assert.equal((await call('read_file',{path})).lines[0][1],'historical 29');
+    assert.ok((await call('list_directory',{path:dir})).entries.includes('guide.md'));
+    assert.equal((await call('search_text',{path:dir,query:'29',include_ignored:true})).matches[0].path,path);
+    assert.equal((await call('read_file',{path},{paths:[]})).reason,'not_in_version');
+  }
+  assert.deepEqual((await call('search_text',{query:'historical'})).matches,[]);
+  for(const path of ['.git/config','.ssh/guide.md','.gg_team/guide.md','.config/guide.md','.deps/../guide.md','.deps/.env'])
+    assert.equal((await call('read_file',{path})).reason,'restricted',path);
+  assert.equal((await call('read_file',{path:'missing.md'})).reason,'missing');
+  assert.ok((await call('list_directory',{path:'.'})).entries.includes('.deps/'));
+  assert.equal((await call('verify_python',{files:['.deps/guide.md'],code:"print(open('.deps/guide.md').read())"})).stdout.trim(),'historical 29');
 });

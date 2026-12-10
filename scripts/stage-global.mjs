@@ -14,7 +14,7 @@ export const globalFiles = [
   ...['runtime', 'cli', 'lifecycle-probe', 'pane-replay', 'live-read', 'durable-pane', 'preset-control', 'model-catalog', 'account-status'].map(n => `plugin/global/${n}.mjs`),
 ];
 const fixerFiles = [
-  'backend/engineering-direct.mjs','backend/engineering-cache.mjs','backend/engineering-fixer.mjs','backend/engineering-workspace.mjs','backend/engineering-agent.mjs',
+  'backend/engineering-direct.mjs','backend/engineering-live.mjs','backend/engineering-cache.mjs','backend/engineering-fixer.mjs','backend/engineering-workspace.mjs','backend/engineering-agent.mjs',
   'backend/external-work.mjs','backend/direct-work.mjs','backend/workspace-lock.mjs','backend/candidate-evidence.mjs','scripts/review-checkpoint.mjs', 'scripts/maintenance.mjs',
   ...['operation-store', 'maintenance-preflight', 'maintenance-execution', 'prepare-revert',
     'scoped-fixer', 'fixer-verifications', 'task-store', 'review-packet', 'review-result', 'run-review'].map(n => `backend/${n}.mjs`),

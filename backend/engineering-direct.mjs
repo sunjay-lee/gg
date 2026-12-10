@@ -12,7 +12,7 @@ import {workspaceKind} from './workspace-policy.mjs';
 
 const directTools=[...fixerTools.map(t=>t.name!=='read_file'?t:{
   ...t,description:t.description+' Default: task copy including edits. Set view=original for the unchanged project input.',
-  parameters:{...t.parameters,properties:{...t.parameters.properties,view:{enum:['work','original'],type:'string'}}}
+  parameters:{...t.parameters,properties:{...t.parameters.properties,view:{enum:['work','original','worktree'],type:'string'}}}
 }),{type:'function',name:'keep_draft',
   description:'Retain edits for a later turn without delivery when requested or blocked. No further verification required this turn.',
   parameters:{type:'object',properties:{},required:[],additionalProperties:false}}];
@@ -219,6 +219,10 @@ async function deliver(root,rootId,job,workspace,original,signal,replaceFiles){
 export async function runEngineeringDirect(options){
   const {root,stateDir,job,signal,registration,controller,onThread,onProgress,onPreview,
     instructions,turn=engineeringTurn,replaceFiles,files}=options;
+  if(job.inPlace){
+    const {runInPlace}=await import('./engineering-live.mjs');
+    return withWorkspaceLock(root,()=>runInPlace({...options,turn}));
+  }
   const scratch=taskScratch(root);
   if(!scratch)throw Error('unsafe_cache');
   const draft=join(dirname(scratch),'draft');
@@ -232,7 +236,8 @@ export async function runEngineeringDirect(options){
       delete job.draftRetained;
       throw Error('direct_draft_missing');
     }
-    const generated=await instructions.generate((goal,update)=>{
+    const generated=await instructions.generate(async (goal,update)=>{
+      await workspace.beginRequest();
       delete job.accessRequest;
       return turn({
       job,controller,registration,model,effort:job.requestedEffort,onThread,onProgress,onPreview,

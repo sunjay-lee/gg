@@ -328,7 +328,7 @@ function renderTemplateRole(){
  const tier=document.createElement('select');tier.setAttribute('aria-label',`${workingRole} 宿主档位`);for(const [value,label]of [['','选择档位'],['inherit','继承宿主选择'],['flash','Flash'],['pro','Pro']]){const o=el('option',label);o.value=value;tier.append(o)}tier.value=current.tier||'';
  const model=document.createElement('select');model.setAttribute('aria-label',`${workingRole} 模型`);const allowed=accountState==='connected'&&pluginAccount?.planAuthorized?(modelCatalog||[]):[];const known=allowed.find(m=>m.id===current.model);if(current.model&&!known){const o=el('option',`${current.model}（当前值不可更改）`);o.value=current.model;o.disabled=true;model.append(o)}for(const m of allowed){if(!m.selectable)continue;const o=el('option',m.label);o.value=m.id;model.append(o)}model.value=current.model||'';
  const effort=document.createElement('select');effort.setAttribute('aria-label',`${workingRole} 推理力度`);const modelInfo=allowed.find(m=>m.id===(current.model||model.value)),efforts=modelInfo?.efforts||[];for(const [v,label]of [['','默认'],...efforts.map(v=>[v,v])]){const o=el('option',label);o.value=v;effort.append(o)}if(current.effort&&!efforts.includes(current.effort)){const o=el('option',`${current.effort}（保留当前值）`);o.value=current.effort;effort.append(o)}effort.value=current.effort||'';
- if(workingRole==='fixer')roleEditor.append(el('p','Fixer 使用 GPT 在隔离目录生成候选修改，需要启用 GPT Reviewer 独立复核。','preset-help'));
+ if(workingRole==='fixer')roleEditor.append(el('p','Fixer 默认直接修改当前工程。需要 Git 候选时，请同时启用 GPT Reviewer。','preset-help'));
  if(workingRole==='observer')roleEditor.append(el('p','Observer 使用原生 Gemini 检查任务中指定的图片或 PDF。','preset-help'));
  const providerRow=el('div','');providerRow.className='template-role-field';providerRow.append(el('label','提供方'),provider);const tierRow=el('div','');tierRow.className='template-role-field';tierRow.append(el('label','宿主档位'),tier);const modelRow=el('div','');modelRow.className='template-role-field';modelRow.append(el('label','模型'),model);const effortRow=el('div','');effortRow.className='template-role-field';effortRow.append(el('label','推理力度'),effort);
  const sync=()=>{tierRow.hidden=provider.value!=='antigravity';modelRow.hidden=provider.value!=='codex';const selected=allowed.find(m=>m.id===model.value);effortRow.hidden=provider.value!=='codex'||!selected?.efforts?.length;};
@@ -389,9 +389,6 @@ function templateMutationResponse(m){const request=templateMutationRequest;if(!r
 function fixerReady(bindings){
  if(bindings?.fixer?.provider!=='codex')return true;
  if(!bindings.fixer.model){templateStatusText('请为 Fixer 选择具体的 GPT 模型后再应用。');return false}
- if(bindings.reviewer?.provider!=='codex'||!bindings.reviewer.model){
-  templateStatusText('Fixer 需要独立复核。请启用 Reviewer，选择具体的 GPT 模型后再应用。');return false
- }
  return true
 }
 function applyTemplateToConversation(template){
@@ -678,7 +675,7 @@ function sendEditorAction(){
   }
  }
  function clear(message,showRoster=false){dropDetail();renderedView=null;renderRoster();root.replaceChildren();root.hidden=true;roster.hidden=!showRoster;notice.hidden=false;notice.textContent=message;selected=null;snapshot=null;expandedRoles.clear();scope.textContent='';document.querySelector('.status').textContent=''}
-function status(value){return ({running:'同步时进行中',completed:'已完成',failed:'失败',cancelled:'已取消'})[value]||'任务记录'}
+function status(value){return ({running:'同步时进行中',completed:'已完成',unverified:'已结束 · 未验证',failed:'失败',cancelled:'已取消'})[value]||'任务记录'}
 let snapshot=null,selected=null,renderedView=null,detail=null,listY=0;
 function dropDetail(){if(detail)clearTimeout(detail.timer);detail=null;root.className=''}
 function leaveDetail(){renderedView=null;selected=null;dropDetail();renderList();window.scrollTo?.(0,listY)}
@@ -695,8 +692,10 @@ function renderPage(){
    const key=row.key.slice(0,row.key.lastIndexOf(':'));
    if(previous!==key){
      group=el('section','','turn');group.setAttribute('data-key',row.key);
-     const label=({supervisor:'主管',expert:d.speaker,preview:d.speaker+' · 生成中',partial:d.speaker+' · 未完成',status:'任务状态'})[row.who];
-     body=el('p','','text');group.append(el('div',label,'label'),body);box.append(group);previous=key;
+     const label=({activity:'工作进展',supervisor:'主管',expert:d.speaker,preview:d.speaker+' · 生成中',partial:d.speaker+' · 未完成',status:'任务状态'})[row.who];
+     body=el('p','',row.who==='activity'?'scope':'text');
+     if(row.who!=='activity')group.append(el('div',label,'label'));
+     group.append(body);box.append(group);previous=key;
    }
    const part=el('span',row.text);part.setAttribute('data-fragment',row.key);body.append(part);
  }
@@ -721,7 +720,7 @@ function pageResponse(m){
  const d=detail,req=d?.pending;if(!req||req.id!==m.id)return false;
  clearTimeout(d.timer);d.pending=null;
  const page=m.result?._meta?.['gg/historyPage'];
- if(!page||page.job!==selected.id||!Array.isArray(page.rows)||page.rows.some(r=>!r||!/^\d{1,16}:\d{1,4}:\d{1,5}$/.test(r.key)||typeof r.text!=='string'||!['supervisor','expert','preview','partial','status'].includes(r.who))){
+ if(!page||page.job!==selected.id||!Array.isArray(page.rows)||page.rows.some(r=>!r||!/^\d{1,16}:\d{1,4}:\d{1,5}$/.test(r.key)||typeof r.text!=='string'||!['supervisor','expert','preview','partial','status','activity'].includes(r.who))){
    pageFailed(d,req);return true;
  }
  if(req.before){d.rows=page.rows.concat(d.rows);d.previous=page.previous;d.follow=false}
@@ -854,7 +853,7 @@ window.addEventListener('message',event=>{if(event.source!==parent||!event.data|
  const info=document.querySelector('#workspace-info');
  if(info && (m.method==='ui/notifications/host-context-changed'||workspaceMeta?.['gg/workspaceIssue']||workspaceMeta?.['gg/workspaceCapabilities'])){
    const kind=workspaceMeta?.['gg/workspaceCapabilities']?.kind;
-   info.textContent=workspaceMeta?.['gg/workspaceIssue']||({git_root:'Git 工程 · 默认交付候选提交',git_subdir:'Git 子目录 · 调查或创建工作区文件',plain_dir:'普通文件夹 · 调查或运行工作区脚本'}[kind])||'';
+   info.textContent=workspaceMeta?.['gg/workspaceIssue']||({git_root:'Git 工程 · 默认原地修改',git_subdir:'Git 子目录 · 默认原地修改',plain_dir:'普通文件夹 · 默认原地修改'}[kind])||'';
    info.hidden=!info.textContent;
  }
     if(pageResponse(m)||maintenanceResponse(m))return;

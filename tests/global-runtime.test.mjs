@@ -332,6 +332,8 @@ test('receipt appends voice-isolation boundary only when specialist messages are
     }), { mode: 0o600 });
     stageGlobal(pkg, config, pkg, undefined, { experimentalTeamHistory: true, pluginAccount: true });
     const orchestrator = execFileSync('cat', [join(pkg, 'agents/gg-team.md')], { encoding: 'utf8' });
+    assert.match(orchestrator, /Delegate a complete outcome/);
+    assert.match(orchestrator, /Reuse specialist evidence/);
     assert.match(orchestrator, /Communication & Voice Isolation/);
     assert.match(orchestrator, /never as a draft reply/);
     const skill = execFileSync('cat', [join(pkg, 'skills/agent-team/SKILL.md')], { encoding: 'utf8' });
@@ -371,6 +373,10 @@ test('formal review, user approval and advisory inspection remain distinct',()=>
   const candidate={engineering:true,commit,verification:{commit,status:'completed'},review:{commit,complete:true,verdict:'unavailable'}};
   const r=project({role:'fixer',candidate});
   assert.equal(r.applyReady,false);assert.equal(r.reviewRecovery.arguments.retry_review,commit);
+  for(const role of ['fixer','designer']){
+    const {tool,arguments:args}=project({role,candidate}).reviewRecovery;
+    assert.deepEqual(cleanArgs(tool,args),{job_id:id,role,retry_review:commit});
+  }
   candidate.review.verdict='accept';
   assert.equal(project({role:'designer',candidate}).applyReady,true);
   assert.equal(project({role:'designer',candidate}).requiresUserApproval,true);
@@ -415,4 +421,35 @@ test('a passed draft check does not imply writeback or Git integration',()=>{
   const final=project({delivery:'direct',deliveryEvidence:{state:'written',verified:true,source,paths:['x'],writebackChecked:true}});
   assert.equal(final.deliveryState,'written');assert.equal(final.writebackChecked,true);
   assert.equal(final.checkedSource.view,'draft');
+});
+
+test('a failed investigation reports partial evidence with original job identity, and archived checks keep their turn',()=>{
+ const id='00000000-0000-4000-8000-000000000001';
+ assert.deepEqual(cleanArgs('team_status',{job_id:id,evidence_id:id}),{job_id:id,evidence_id:id});
+ assert.throws(()=>cleanArgs('team_status',{job_id:id,evidence_id:'../another-job'}));
+ const j={id,role:'explorer',executor:'explorer-app',threadId:'local',persistentThread:true,status:'failed',
+   retainedDialogue:{turns:[{sequence:2,preview:'partial only'}]},verificationReceipts:[],
+   archivedCheck:{turn:1,tool:'verify_python',evidenceId:id,status:'completed',exitCode:0,inputs:[],stdout:'25'}};
+ const out=receipt({structuredContent:j},'team_status').structuredContent;
+ assert.equal(out.turn,2);assert.equal(out.verification[0].turn,1);
+ assert.equal(out.recovery.job_id,id);assert.equal(out.recovery.partial,'partial only');
+ assert.equal(out.status,'failed');assert.equal(out.currentAssistantMessages,undefined);
+});
+
+test('plain status needs only the job id and earlier checks never carry a later delivery verdict',()=>{
+  const id='12e4567a-1234-4321-8765-030102030405';
+  const spec=tools.find(t=>t.name==='team_status').inputSchema;
+  assert.deepEqual(spec.required,['job_id']);
+  assert.deepEqual(cleanArgs('team_status',{job_id:id}),{job_id:id});
+  const check={tool:'run_build_or_test',turn:2,update:1,evidenceId:id,inputs:[],command:'make test',stdout:'ok',status:'completed',exitCode:0};
+  const job={id,status:'completed',role:'fixer',executor:'siwc',engineering:true,delivery:'direct',inPlace:true,
+    retainedDialogue:{turns:[{sequence:2,goalCuts:[[3,0]]}]},deliveryEvidence:{state:'in_place',verified:true,check:id,paths:['x']},
+    currentAssistantMessages:[JSON.stringify({summary:'current result',deliveryState:'in_place',evidence:id,command:check.command})],
+    verificationReceipts:[{...check,update:0,stdout:'stale'},check]};
+  const wake=receipt({structuredContent:job},'team_explorer_wait').structuredContent;
+  assert.deepEqual(wake.currentAssistantMessages,['current result']);
+  assert.deepEqual(wake.verification.map(c=>c.stdout),['ok']);
+  const prior=receipt({structuredContent:{...job,archivedCheck:{...check,turn:1,stdout:'older'}}},'team_status').structuredContent;
+  assert.equal(prior.verification[0].stdout,'older');
+  for(const key of ['currentAssistantMessages','verificationStatus','changedPaths','evidenceId','deliveryState'])assert.equal(prior[key],undefined);
 });

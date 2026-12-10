@@ -2,7 +2,7 @@ import {readWorkspacePolicy} from '../../backend/workspace-policy.mjs';
 import { lstatSync, realpathSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { validDelivery, deliverySchema, resumeDeliverySchema, allowedProjectPath, writerErrors, writerDescription, writerLimits, supportsBackgroundWait, roleIds, retryReviewSchema, verifyFilesSchema, validTaskInput, validReplaceFiles, validVerifyFiles, validReviewTarget, reviewTargetSchema } from '../mcp/roles.mjs';
+import { validDelivery, deliverySchema, resumeDeliverySchema, allowedProjectPath, allowedReadPath, writerErrors, writerDescription, writerLimits, supportsBackgroundWait, roleIds, retryReviewSchema, verifyFilesSchema, validTaskInput, validReplaceFiles, validVerifyFiles, validReviewTarget, reviewTargetSchema } from '../mcp/roles.mjs';
 export const toolNames = Object.freeze(Object.fromEntries(['run', 'status', 'continue'].map(n => [`team_${n}`, `mcp_agent-team-global_team_team_${n}`])));
 export const explorerWaitTool = {
   name: 'team_explorer_wait', description: 'Wait once for the specified plugin job and turn (including Fixer, implementation Designer and Reviewer).',
@@ -119,6 +119,7 @@ export function readConfig(path, targetPolicy) {
 }
 export function cleanHistoryArgs(value, stamped = false, allowPlanning = false) {
   if (!object(value) || Object.keys(value).some(k => !['toolSummary', ...(allowPlanning ? ['for_planning'] : []), ...(stamped ? ['stamp'] : [])].includes(k))) fail();
+  if ('evidence_id' in value && (typeof value.evidence_id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value.evidence_id)))fail();
   if ('toolSummary' in value && !text(value.toolSummary, 80)) fail();
   if (stamped && (typeof value.stamp !== 'string' || value.stamp.length > 32768 || !/^[A-Za-z0-9_-]+$/.test(value.stamp))) fail();
   if ('for_planning' in value && typeof value.for_planning !== 'boolean') fail();
@@ -131,7 +132,7 @@ export function historyReceipt(reply) {
     ? ' Available specialists for new work in this conversation: ' + (reply.dispatchRoles.join(', ') || 'none') + '.'
     : reply.dispatchRoles === null ? ' Current roster unavailable. Do not delegate until it is known.' : '';
   const capabilities = reply.workspaceCapabilities;
-  const workspace = capabilities ? ' Workspace '+JSON.stringify(capabilities)+'. Plain folders and subfolders: use delivery=draft to hold edits, then team_continue with delivery=direct after confirmation. Otherwise verified edits write back directly. Commands run as the local user. For an outside data file use team_external on the original job; resume that job with the returned evidence. Respect a declined request. At a Git root, default to reviewed candidates.' : '';
+  const workspace = capabilities ? ' Workspace '+JSON.stringify(capabilities)+'. Implement in place by default. For a preview only use delivery=draft. Commands run as the local user. For an outside data file use team_external on the original job; resume that job with the returned evidence. Respect a declined request. Use delivery=candidate only for explicitly requested Git candidates.' : '';
   return { content: [{ type: 'text', text: 'Authorized team history is available in the auxiliary pane.' + roster + workspace + (capabilities && Array.isArray(reply.dispatchRoles) ? ' Bindings: '+JSON.stringify(bundle.roles.filter(r=>reply.dispatchRoles.includes(r.id)).map(({id,source,model,tier,effort})=>({id,source,model,tier,effort}))) : '') }],
     _meta: { 'gg/teamHistory': bundle, ...(capabilities ? {'gg/workspaceCapabilities':capabilities} : {}) } };
 }
@@ -145,8 +146,9 @@ export const historyTool = {
 const text = (v, max) => typeof v === 'string' && v.trim() && v.length <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(v);
 export function cleanArgs(name, value, stamped = false) {
   if (!object(value) || (!Object.hasOwn(toolNames, name) && !explorerControl(name))) fail();
-  const allowed = explorerControl(name) ? ['job_id','turn',...(name==='team_explorer_wait'?['wait_minutes']:[])] : name === 'team_status' ? ['job_id'] : ['goal','role','files','replace_files','candidate','auto_route', ...(name === 'team_run' ? ['title','implementation','delivery'] : ['job_id','amend','verify_files','retry_review','delivery'])];
+  const allowed = explorerControl(name) ? ['job_id','turn',...(name==='team_explorer_wait'?['wait_minutes']:[])] : name === 'team_status' ? ['job_id','evidence_id'] : ['goal','role','files','replace_files','candidate','auto_route', ...(name === 'team_run' ? ['title','implementation','delivery'] : ['job_id','amend','verify_files','retry_review','delivery'])];
   if (Object.keys(value).some(k => ![...allowed, 'toolSummary', ...(stamped ? ['stamp'] : [])].includes(k))) fail();
+  if ('evidence_id' in value && (typeof value.evidence_id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value.evidence_id)))fail();
   if ('toolSummary' in value && !text(value.toolSummary, 80)) fail();
   if ('wait_minutes' in value && (!Number.isInteger(value.wait_minutes) || value.wait_minutes<1 || value.wait_minutes>1440)) fail();
   if (explorerControl(name) && (!Number.isSafeInteger(value.turn) || value.turn < 1)) fail();
@@ -159,7 +161,8 @@ export function cleanArgs(name, value, stamped = false) {
     if ('verify_files' in value && !validVerifyFiles(value.role, value.verify_files)) fail();
     if ('candidate' in value && (value.role !== 'reviewer' || 'files' in value || !validReviewTarget(value.candidate))) fail();
     if ('auto_route' in value && typeof value.auto_route !== 'boolean') fail();
-    if ('files' in value && (!Array.isArray(value.files)||value.files.some(f=>!text(f,1024)||!allowedProjectPath(f)))) fail();
+    if ('files' in value && (!Array.isArray(value.files)||value.files.some(f=>!text(f,1024)||!(['explorer','oracle','reviewer','designer'].includes(value.role)&&!value.implementation
+      ?allowedReadPath(f,true):allowedProjectPath(f))))) fail();
     if (name === 'team_run' && !text(value.title, 80)) fail();
   }
   if (name !== 'team_run' && (typeof value.job_id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value.job_id))) fail();
@@ -187,10 +190,14 @@ function assistantText(value) {
 }
 const specialistVoiceBoundary = '[Internal specialist data above is raw working notes for the coordinator—not a draft reply. Digest the facts and answer the user in your own natural voice; do not mirror specialist phrasing, boilerplate headings, raw receipt field names, or full IDs/SHAs unless asked or needed for explicit apply confirmation.]';
 // 后台唤回携带结论和验证摘要，完整的本轮命令回执仍可用 team_status 查看。
-function compactEngineeringAnswer(text){
+function compactEngineeringAnswer(text,job){
   try{
     const result=JSON.parse(text);
     if(!object(result))return text;
+    // 原地回执另有结构化命令、版本和输出。优先保留专家结论，避免长命令挤掉正文。
+    if(job.inPlace && result.deliveryState==='in_place' && typeof result.summary==='string' &&
+       result.evidence && job.verificationReceipts?.some(r=>r.evidenceId===result.evidence))
+      return result.summary;
     const check=result.verification??result.check??result;
     if(!object(check)||typeof check.command!=='string')return text;
     for(const key of ['command','stdout','stderr']){
@@ -216,6 +223,17 @@ export function receipt(reply, name) {
   if (name === 'team_continue' && ['revised_generation','turn_steered'].includes(j.updateDelivery))
     out.updateDelivery = j.updateDelivery;
   if (supportsBackgroundWait(j)) out.turn = j.retainedDialogue?.turns?.at(-1)?.sequence;
+  if (j.retainedDialogue?.turns?.at(-1)?.rebuiltThread)out.rebuiltThread=true;
+  if(j.inPlace){
+    out.deliveryState='in_place';
+    out.fileTracking='File tools only. Changes persist even on cancellation or failure.';
+    if(j.liveBackup)out.backup=j.liveBackup;
+    if(j.status==='completed'){
+      out.verificationScope='Only the reported checks. Assess their coverage against the requested outcome.';
+      if(j.deliveryEvidence?.verified)out.evidenceId=j.deliveryEvidence.check;
+      else out.validationHint='No confirmed check on the final state. Inspect the gap before concluding.';
+    }
+  }
   if (j.delivery === 'direct') out.delivery = j.holdDraft?'draft':'direct';
   if (j.status==='completed' && j.delivery==='direct' && j.externalRead && out.turn) {
     out.nextStep={action:'request_external_read',tool:'team_external',arguments:{job_id:j.id,turn:out.turn,operation:'read',...j.externalRead}};
@@ -266,10 +284,10 @@ export function receipt(reply, name) {
     // 只表达技术审查结果；用户批准和基线检查仍由应用流程独立完成。
     out.applyReady=verdict==='accept'&&out.verificationStatus==='passed'&&review.complete===true;
     out.requiresUserApproval=true;
-    if(verdict==='unavailable')out.reviewRecovery={tool:'team_continue',arguments:{job_id:j.id,retry_review:commit}};
+    if(verdict==='unavailable')out.reviewRecovery={tool:'team_continue',arguments:{job_id:j.id,role:j.role,retry_review:commit}};
   }
   if(j.engineering && j.delivery==='direct' && j.status!=='running'){
-    out.verificationStatus=j.status==='completed'&&!j.resolutionRequired&&Array.isArray(j.artifacts)?'passed':'unverified';
+    out.verificationStatus=!j.inPlace&&j.status==='completed'&&!j.resolutionRequired&&Array.isArray(j.artifacts)?'passed':'unverified';
     if(j.status==='completed'&&j.deliveryEvidence){
       const evidence=j.deliveryEvidence;
       out.deliveryState=evidence.state;
@@ -277,6 +295,7 @@ export function receipt(reply, name) {
       out.checkedSource=evidence.verified?evidence.source:undefined;
       out.changedPaths=evidence.paths.slice(0,32).filter(path=>path.length<=512);
       out.changedCount=evidence.paths.length;
+      if(evidence.unresolved?.length)out.unresolvedChecks=evidence.unresolved.slice(-4);
       if(evidence.verified)out.verificationStatus='passed';
     }
     if(j.draftRetained||['direct_unverified_draft','direct_draft_conflict'].includes(j.failureCode)){
@@ -284,17 +303,22 @@ export function receipt(reply, name) {
       out.validationHint=j.holdDraft?'Draft saved. Only when the user requests delivery use team_continue on this job with delivery=direct and a goal.':'Resume this job with team_continue after resolving any conflict. Recheck the restored draft before delivery.';
     }
   }
-  if ((name === 'team_status' || j.status !== 'running') && Array.isArray(j.currentAssistantMessages) && j.currentAssistantMessages.every(s => typeof s === 'string'))
+  if (!j.archivedCheck && (name === 'team_status' || j.status !== 'running') && Array.isArray(j.currentAssistantMessages) && j.currentAssistantMessages.every(s => typeof s === 'string'))
     out.currentAssistantMessages = j.currentAssistantMessages.slice(-100).map(s => {
       const brief=name==='team_explorer_wait'&&(j.engineering||j.engineeringReview);
-      return assistantText((brief?compactEngineeringAnswer(s):s).slice(0,8000));
+      return assistantText((brief?compactEngineeringAnswer(s,j):s).slice(0,8000));
     });
-  if (['explorer-app','siwc'].includes(j.executor) && j.status === 'completed' && Array.isArray(j.verificationReceipts)) {
+  if (['explorer-app','siwc'].includes(j.executor) && (j.archivedCheck||['completed','failed'].includes(j.status)) && Array.isArray(j.verificationReceipts)) {
     const turn = j.retainedDialogue?.turns?.at(-1)?.sequence;
-    const checks = j.verificationReceipts.filter(r => r?.turn === turn && ['verify_python','project_command'].includes(r.tool)).slice(-4);
+    const update=j.retainedDialogue?.turns?.at(-1)?.goalCuts?.length??0;
+    const checks = j.archivedCheck?[j.archivedCheck]:j.verificationReceipts.filter(r => r?.turn === turn &&
+      (['verify_python','project_command'].includes(r.tool)||r.tool==='run_build_or_test'&&(r.update??0)===update)).slice(-4);
     if (checks.length) out.verification = checks.map(r => ({
-      ...(r.evidenceId?{evidenceId:r.evidenceId}:{}),status:r.status,exitCode:r.exitCode,elapsedMs:r.elapsedMs,
-      ...(r.tool==='project_command'?{view:r.view,revision:r.revision,command:assistantText(r.command.slice(0,1024))}:{}),
+      ...(r.evidenceId?{evidenceId:r.evidenceId,turn:r.turn,previousEvidenceId:r.previousEvidenceId}:{}),status:r.status,exitCode:r.exitCode,elapsedMs:r.elapsedMs,
+      ...(r.reason?{reason:sanitize(r.reason.slice(0,80))}:{}),
+      ...(r.warning?{warning:sanitize(r.warning.slice(0,120))}:{}),
+      ...(r.tool==='run_build_or_test'?{actor:r.actor,source:r.source,update:r.update,verifies:r.verifies?assistantText(r.verifies):undefined,command:assistantText(r.command.slice(0,j.archivedCheck?8192:1024))}:{}),
+      ...(r.tool==='project_command'?{view:r.view,sourceMode:r.sourceMode,revision:r.revision,command:assistantText(r.command.slice(0,j.archivedCheck?8192:1024))}:{}),
       files:r.inputs.slice(0,32).map(input => input.path.slice(0,256)),stdout:assistantText(r.stdout.slice(0,name==='team_explorer_wait'?512:2048)),
       ...(r.stderr ? {stderr:assistantText(r.stderr.slice(0,512))} : {}),
     }));
@@ -316,6 +340,20 @@ export function receipt(reply, name) {
       if (code==='candidate_stale') { delete out.retainedCandidate; delete out.validationHint; }
       if (code === 'input_too_large') out.error = '任务目标与当前快照合计超过 64 KiB。请缩短目标或减少文件；候选审查请保留指定提交。';
     }
+  }
+  if(j.status==='failed' && (j.executor==='explorer-app' && j.persistentThread && j.threadId ||
+      j.inPlace && j.engineering && j.siwcRegistrationId)){
+
+    const turn=j.retainedDialogue?.turns?.at(-1);
+    out.recovery={tool:'team_continue',job_id:j.id,role:j.role,
+      instructions:'Resume the same job with the remaining goal. Check for side effects before repeating work. These observations are partial, not a completed answer.',
+      partial:turn?.preview?sanitize(turn.preview.slice(-800)):undefined,
+      recent:turn?.activity?.slice(-6).map(e=>sanitize(e.text.slice(0,320)))};
+  }
+  // 单查旧证据时不带回新一轮的交付结论、操作建议或其他证据编号。
+  if(j.archivedCheck && name==='team_status'){
+    const evidence={id:out.id,role:out.role,status:out.status,turn:out.turn,verification:out.verification,recovery:out.recovery};
+    return {content:[{type:'text',text:JSON.stringify(evidence)}],structuredContent:evidence};
   }
   // Bound the complete duplicated JSON response, including escaped text.
   while (Buffer.byteLength(JSON.stringify(out)) > 110_000 && out.currentAssistantMessages?.length)
@@ -386,15 +424,16 @@ export function withTaskSnapshot(result, goal) {
 export const tools = Object.keys(toolNames).map(name => ({
   name, description: ({
     team_run: 'Dispatch an enabled role. Follow nextStep. '+writerDescription,
-    team_status: 'Read job status and current-turn replies.',
+    team_status: 'Read job status or retrieve a prior check by evidence_id.',
     team_continue: 'Continue this job and role. For active correction send text only with amend=true.',
   })[name],
   inputSchema: { type: 'object', additionalProperties: false,
     required: name === 'team_status' ? ['job_id'] : name === 'team_run' ? ['title','goal','role'] : ['job_id','role'],
     properties: {
+      ...(name === 'team_status' ? {evidence_id:{type:'string',maxLength:36}} : {}),
       ...(name === 'team_continue' ? { delivery:resumeDeliverySchema, amend: { type: 'boolean' }, verify_files: verifyFilesSchema, retry_review: retryReviewSchema } : {}),
       ...(name !== 'team_status' ? { replace_files:{type:'array',items:{type:'string'},description:'Optional explicit restriction on existing files in direct mode. Omit for discovery.'}, goal: { type: 'string', minLength: 1, maxLength: 16000 }, role: { type: 'string', enum: roleIds }, auto_route: { type: 'boolean' }, candidate: reviewTargetSchema, files: { type: 'array', description: 'Optional workspace paths. Hints for investigation/direct, exact scope for Git candidates. Observer: images/PDFs.', items: { type: 'string', maxLength: 1024 } } } : {}),
-      ...(name === 'team_run' ? { delivery: deliverySchema, implementation: {const:true,description:'Designer: generate reviewed UI candidate.'}, title: { type: 'string', maxLength: 80 } } : { job_id: { type: 'string', maxLength: 36 } }),
+      ...(name === 'team_run' ? { delivery: deliverySchema, implementation: {const:true,description:'Designer: implement UI changes.'}, title: { type: 'string', maxLength: 80 } } : { job_id: { type: 'string', maxLength: 36 } }),
       stamp: { type: 'string', maxLength: 32768 },
     } },
 }));

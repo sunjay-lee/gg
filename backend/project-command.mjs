@@ -1,4 +1,4 @@
-import {hostCommand,nativeCommands} from './host-command.mjs';
+import {hostCommand,nativeCommands,commandWarning} from './host-command.mjs';
 import {constants,openSync,closeSync} from 'node:fs';
 // 执行器选定输入版本。原生模式的工作副本只用于版本对照，并不限制本机文件访问。
 import { scratchMounts } from '../plugin/mcp/project-scratch.mjs';
@@ -9,7 +9,7 @@ import { mkdtemp, mkdir, writeFile, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { allowedProjectPath, bytesAt, projectPaths } from './explorer-project.mjs';
+import { allowedProjectPath, allowedReadPath, bytesAt, projectPaths } from './explorer-project.mjs';
 import { workspaceKind } from './workspace-policy.mjs';
 
 const run = promisify(execFile);
@@ -71,21 +71,25 @@ export async function nodeMounts(){
 export async function projectCommand(root,args,{commit,signal}={}) {
   if(!args||typeof args!=='object')return {error:'Command request must be an object.'};
   const {command,files,view='worktree'}=args;
+  const pinned=Boolean(commit)||view==='head';
+  const accepts=pinned?allowedProjectPath:path=>allowedReadPath(path);
   if(typeof command!=='string'||!command.trim()||Buffer.byteLength(command)>8192||command.includes('\0')||
-    !['worktree','head'].includes(view)||files!==undefined&&(!Array.isArray(files)||!files.every(allowedProjectPath)))
-    return {error:'Supply a shell command and optional list of relative project text files.'};
+    !['worktree','head'].includes(view)||files!==undefined&&(!Array.isArray(files)||!files.every(accepts)))
+    return {reason:Array.isArray(files)&&files.some(f=>!accepts(f))?'restricted':'invalid',error:'Supply a shell command and optional list of relative project text files.'};
   const dir=await mkdtemp(join(tmpdir(),'gg-command-'));
   try {
     const versioned=workspaceKind(root)==='git_root';
     if(commit && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit))throw Error('Invalid candidate');
     if(!versioned&&(commit||view==='head'))throw Error('Open the Git root to inspect a revision.');
+    // 查询真实工作树不应先导出整棵 Git 树。显式快照及版本对比仍保留原来的副本语义。
+    const live=nativeCommands()&&!pinned&&files===undefined&&!/\bGG_(?:BASE|INDEX)\b/.test(command);
     let revision=commit,tree=new Map(),index=new Map();
     if(versioned){
       if(!revision) {
         const head=await git(root,['rev-parse','--verify','--quiet','HEAD^{commit}'],signal).catch(e=>{if(e.code!==1)throw e;return '';});
         revision=head.toString().trim();
       }
-      if(revision){
+      if(revision&&!live){
         const entries=(await git(root,['ls-tree','-rz',revision],signal)).toString().split('\0');
         for(const entry of entries){
           const match=/^(100644|100755) blob ([0-9a-f]+)\t(.*)$/u.exec(entry);
@@ -93,18 +97,17 @@ export async function projectCommand(root,args,{commit,signal}={}) {
         }
       }
     }
-    if(versioned&&!commit&&view==='worktree'){
+    if(versioned&&!pinned&&!live){
       for(const line of (await git(root,['ls-files','--stage','-z'],signal)).toString().split('\0')){
         const m=/^(100644|100755) ([0-9a-f]+) 0\t(.*)$/u.exec(line);
         if(m&&allowedProjectPath(m[3]))index.set(m[3],{oid:m[2],mode:m[1]});
       }
     }
-    const pinned=Boolean(commit)||view==='head';
     if(pinned&&!revision)throw Error('No committed version available.');
     const work=join(dir,'work'), base=join(dir,'base');
     const staged=join(dir,'index');
     await mkdir(work);await mkdir(base);await mkdir(staged);
-    const listing=pinned?{paths:[],truncated:false}:await projectPaths(root,signal);
+    const listing=pinned||live||files?{paths:[],truncated:false}:await projectPaths(root,signal);
     const names=files??[...new Set([...tree.keys(),...index.keys(),...listing.paths])];
     if(!files&&listing.truncated)throw Error('Select the source and test files needed for this check.');
     const current=new Set(listing.paths),inputs=[];
@@ -132,11 +135,11 @@ export async function projectCommand(root,args,{commit,signal}={}) {
             stagedBlob=data;
           }
         }
-        blob=current.has(name)?await bytesAt(root,name,64*1024*1024,true).catch(e=>{if(['ENOENT','ELOOP','ENOTDIR'].includes(e.code))return null;throw e;}):null;
+        blob=files||current.has(name)?await bytesAt(root,name,64*1024*1024,true).catch(e=>{if(['ENOENT','ELOOP','ENOTDIR'].includes(e.code))return null;throw e;}):null;
         if(blob)await put(work,name,blob,index.get(name)?.mode);
       }
       const input=blob??stagedBlob??headBlob;
-      if(!input&&files)throw Error('Selected input unavailable');
+      if(!input&&files)return {reason:pinned?'not_in_version':'missing',error:'Selected input unavailable: '+name};
       if(input)inputs.push({path:name,...(!blob?{view:stagedBlob?'index':'head'}:{}),sha256:createHash('sha256').update(input).digest('hex')});
     }
     const argv=['--die-with-parent','--unshare-all','--new-session','--clearenv','--ro-bind','/usr','/usr',
@@ -148,12 +151,13 @@ export async function projectCommand(root,args,{commit,signal}={}) {
       '/usr/bin/prlimit','--nproc=512','--nofile=4096','--core=0','--fsize=67108864','--','/bin/sh','-c',command];
     const started=performance.now();
     const {exitCode, stdout, stderr, termination, outputTruncated} = await streamCommand('/usr/bin/bwrap',argv,{env,signal},root,nativeCommands()?{
-      root,cwd:work,build:dir,command,signal,extra:{GG_BASE:pinned?work:base,GG_INDEX:pinned?work:staged,GG_REVISION:revision||''}
+      root,cwd:live?root:work,build:dir,command,signal,extra:{...(live?{GIT_OPTIONAL_LOCKS:'0'}:{GG_BASE:pinned?work:base,GG_INDEX:pinned?work:staged}),GG_REVISION:revision||''}
     }:null);
     const status = exitCode === 0 ? 'completed' : 'failed';
-    return {tool:'project_command',view:commit?'candidate':view,revision:revision||null,command,status,exitCode,...(termination ? {termination} : {}),outputTruncated:outputTruncated || stdout.length>8192 || stderr.length>4096,elapsedMs:Math.round(performance.now()-started),
+    const warning=commandWarning(stdout,stderr);
+    return {tool:'project_command',sourceMode:live?'live':'copy',...(warning?{warning}:{}),view:commit?'candidate':view,revision:revision||null,command,status,exitCode,...(termination ? {termination} : {}),outputTruncated:outputTruncated || stdout.length>8192 || stderr.length>4096,elapsedMs:Math.round(performance.now()-started),
       inputs:inputs.slice(0,64),inputCount:inputs.length,stdout:stdout.slice(0,8192),stderr:stderr.slice(0,4096),...(status==='failed'?{followup:'Report the command, missing prerequisite or failure, and impact. For host-only actions ask the supervisor and continue this task with the resulting evidence.'}:{})};
-  }catch(e){signal?.throwIfAborted();return {error:e.message.startsWith('Command failed')?'Revision or runtime unavailable; select supported text inputs.':e.message.slice(0,200)};}
+  }catch(e){signal?.throwIfAborted();return {reason:e.message==='Open the Git root to inspect a revision.'?'no_git':e.code==='EACCES'?'permission':'preparation',error:e.message.startsWith('Command failed')?'Revision or runtime unavailable; select supported text inputs.':e.message.slice(0,200)};}
   finally{await rm(dir,{recursive:true,force:true});}
 }
 

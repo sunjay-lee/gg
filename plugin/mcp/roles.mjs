@@ -37,6 +37,17 @@ export function allowedProjectPath(path) {
       && !['node_modules','vendor','__pycache__','venv'].includes(part)
       && !/^(?:.*[._-])?(?:secrets?|credentials?|tokens?|passwords?|api[_-]?key|id_(?:rsa|ed25519|ecdsa|dsa))(?:\..*)?$|\.(?:pem|key|p12|pfx|kdbx)$/i.test(part));
 }
+// 只读寻址和交付范围分离。隐藏工程目录可显式访问，账号、VCS 与插件私有目录除外。
+export function allowedReadPath(path,directory=false){
+  if(typeof path!=='string'||path.length>4096)return false;
+  const parts=path.split('/');
+  return parts.every((part,i)=>{
+    if(allowedProjectPath(part))return true;
+    if(!part.startsWith('.')||(!directory&&i===parts.length-1)||part.startsWith('..'))return false;
+    return !/^\.(?:git|svn|hg|gg_team|ssh|gnupg|aws|azure|kube|config|codex|gemini|docker|npm|pki|netrc|env|venv|local|cache|secrets?|credentials?)(?:$|[._-])/i.test(part)
+      && allowedProjectPath(part.slice(1));
+  });
+}
 export function validReplaceFiles(role,paths){
   return ['fixer','designer'].includes(role)&&Array.isArray(paths)&&new Set(paths).size===paths.length&&
     paths.every(p=>allowedProjectPath(p)&&!p.includes(':'));
@@ -66,7 +77,7 @@ export function supportsRoleProvider(role, provider) {
   if (role === 'fixer') return provider === 'codex';
   return provider === 'antigravity' || provider === 'codex';
 }
-export const evidenceFeedback = 'If an assumption or suggested command conflicts with the evidence, identify the discrepancy and its source. Ask the coordinator for the smallest missing observation that would resolve it. On follow-up, use the new evidence to confirm or revise the finding. Separate observed results, inferences and gaps. Cite evidenceId for executed checks.';
+export const evidenceFeedback = 'Use relevant handoffs and check their version. If an assumption or suggested command conflicts with the evidence, identify the discrepancy and its source. Ask the coordinator for the smallest missing observation that would resolve it. On follow-up, use the new evidence to confirm or revise the finding. Separate observed results, inferences and gaps. Cite evidenceId for executed checks.';
 export const roleGuidance = {
   designer: 'Start with the audience and the interaction goal. Respect an existing design system. Inspect visual hierarchy, typography, color, spacing, responsive layout, focus, errors, and motion. Distinguish implementation from design review. Return actionable design specifications and scoped implementation suggestions with file references. Separate observed UI from inferences.',
   fixer: 'Prepare a bounded candidate for the explicitly selected files. Honor the original baseline and incorporate independent review findings on rework.',
@@ -83,7 +94,7 @@ export const bindingSchema = { oneOf: [
 ] };
 
 export const writerLimits = {maxFiles:20,maxFileBytes:16000,maxDiffBytes:48000,trackedUtf8Only:true,canCreate:false,canDelete:false};
-export const deliverySchema={enum:['candidate','direct','draft'],description:'For draft only choose draft. Otherwise omit: Git root uses a reviewed candidate, ordinary folders write back after checks.'};
+export const deliverySchema={enum:['candidate','direct','draft'],description:'Omit for in-place work. Use draft for preview only, candidate for explicitly requested Git candidates.'};
 export const resumeDeliverySchema={enum:['draft','direct'],description:'Ordinary folder only. Draft stays held unless the user requests delivery: then choose direct on this job.'};
 export function validDelivery(args,continuing){
   const writer=args.role==='fixer'||args.role==='designer'&&(continuing||args.implementation===true);

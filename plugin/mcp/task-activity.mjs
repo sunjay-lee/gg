@@ -68,3 +68,71 @@ export async function waitForActivity(worker, signal, interval, now = Date.now) 
     subscription.abort();
   }
 }
+
+// 事件仅绑定本次运行对象。同一任务续问会创建新对象，旧回调不能写进新轮次。
+const observers = new WeakMap();
+export function observeTask(job, save, archiveCheck) {
+  observers.set(job, event => {
+    if(job.status!=='running')return;
+    if(event.kind==='check'){archiveCheck?.(job,event.result);return;}
+    const dialogue=job.retainedDialogue, turn=dialogue.turns.at(-1);
+    const entries=turn.activity??=[];
+    const row={...event,at:Date.now(),after:turn.goalCuts?.length??0};
+    const last=entries.at(-1);
+    if(row.kind==='tool' && last?.kind==='tool' && last.text===row.text &&
+       !row.evidenceId && !last.evidenceId && last.after===row.after){
+      row.count=(last.count??1)+1;
+      entries.pop();
+    }
+    entries.push(row);
+    // 侧栏只保留紧凑时间线，独立凭证仍能按 ID 回查。
+    let bytes=Buffer.byteLength(JSON.stringify(entries));
+    while(bytes>24576 && entries.length>1){
+      bytes-=Buffer.byteLength(JSON.stringify(entries.shift()))+1;
+      turn.activityTruncated=true;
+    }
+    save(job);
+  });
+}
+export function taskEvent(job,event){observers.get(job)?.(event);}
+const labels={list_directory:'查看目录',search_text:'搜索工程',read_file:'读取',read_diff:'查看差异',
+  read_log:'查看日志',edit_file:'修改草稿',create_file:'新建草稿',delete_file:'从草稿删除',
+  rename_file:'重命名草稿',project_command:'运行工程命令',verify_python:'Python 验证',
+  run_build_or_test:'构建或测试',command_input:'检查运行状态',request_access:'请求外部资料'};
+export function recordTool(job,call,result,review=false){
+  const name=call.name;
+  if(['run_build_or_test','command_input'].includes(name)&&result?.log&&['completed','failed'].includes(result.status)){
+    const check={...result,tool:'run_build_or_test',inputs:[],actor:review?'reviewer':job.role};
+    taskEvent(job,{kind:'check',result:check});
+    result.evidenceId=check.evidenceId;
+  }
+  let location='';
+  if(['list_directory','read_file','edit_file','create_file','delete_file','rename_file'].includes(name)){
+    try{
+      const path=JSON.parse(call.arguments).path;
+      if(typeof path==='string'&&!path.startsWith('/')&&!path.includes('..'))
+        location=' '+path.replace(/[\p{Cc}\p{Cf}]/gu,'').slice(0,140);
+    }catch{}
+  }
+  const reasons={missing:'路径不存在',not_directory:'目录不可用或经过链接',restricted:'路径受限',
+    unsupported:'不支持的文件类型、链接或大小',permission:'权限不足',invalid:'参数无效',
+    not_in_version:'当前版本不包含此文件',no_git:'需要 Git 仓库',preparation:'输入或环境准备失败',
+    original_changed:'原件已变化',not_in_original:'原件中不存在',scope_expansion_denied:'超出写入范围'};
+  const missing=/^command_not_found: ([\w.+-]+)$/.exec(result?.warning??'');
+  let state='';
+  if(result?.status==='not_started'||result?.error&&!Number.isInteger(result.exitCode)){
+    const reason=reasons[result.reason]??reasons[result.error]??'操作未完成';
+    state=' · '+(result.status==='not_started'?'未执行，':'')+reason;
+  }else if(Number.isInteger(result?.exitCode)){
+    state=' · '+(result.exitCode!==0?'失败，':'')+'退出码 '+result.exitCode;
+    if(missing)state+='，未找到 '+missing[1];
+    else if(result.stderr?.trim()&&result.exitCode===0)state+='，有错误流输出';
+  }else if(result?.status==='failed')state=' · 执行失败';
+  else if(result?.status==='running')state=' · 运行中';
+  else if(name==='search_text'&&result?.matches?.length===0)state=result.nextFile==null?' · 未匹配':' · 本页未匹配';
+  else if(name==='list_directory'&&result?.entries?.length===0)state=' · 无可见条目';
+  if(result?.source?.referenceOnly)state+=' · 工作树参考';
+  const label=job.inPlace?({edit_file:'修改文件',create_file:'新建文件',delete_file:'删除文件',rename_file:'重命名文件'}[name]??labels[name]):labels[name];
+  taskEvent(job,{kind:'tool',text:(review?'Reviewer · ':'')+(label??'使用工程工具')+location+state,
+    ...(result?.evidenceId?{evidenceId:result.evidenceId}:{})});
+}

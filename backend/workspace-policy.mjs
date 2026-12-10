@@ -45,6 +45,6 @@ export function readWorkspacePolicy(directory, fallback) {
 
 export function workspaceCapabilities(root) {
   const kind = workspaceKind(root);
-  return {kind, investigation:true, createOutputs:true, replaceExisting:kind==='git_root'?'candidate':'checked_direct',
+  return {kind, investigation:true, createOutputs:true, replaceExisting:'in_place',
     execute:'local_user',additionalRuntimes:['node','sh'], candidateFlow:kind === 'git_root'};
 }

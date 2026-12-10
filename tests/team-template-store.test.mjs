@@ -230,9 +230,9 @@ test('optional roles inherit, can be disabled in a derived template, and remain 
  const editor=conversation();editor.apply({action:'save',...library.snapshot('Solo'),revision:editor.read().revision});
  const chosen=editor.read().presets.find(p=>p.id==='Solo').bindings;
  assert.deepEqual(Object.keys(chosen).filter(role=>chosen[role].provider!=='disabled'),['explorer']);
- library.create({name:'Incomplete',definition:{base:'Solo',agents:{fixer:{provider:'codex',model:'fixer-model'}}},revision:library.list().revision});
- assert.throws(()=>editor.apply({action:'save',...library.snapshot('Incomplete'),revision:editor.read().revision}),/Reviewer/);
- assert.equal(editor.read().active,'Solo');
+ library.create({name:'In place',definition:{base:'Solo',agents:{fixer:{provider:'codex',model:'fixer-model'}}},revision:library.list().revision});
+ editor.apply({action:'save',...library.snapshot('In place'),revision:editor.read().revision});
+ assert.equal(editor.read().active,'In place');
 });
 
 test('legacy project choices resolve to a shared default only when they agree', t => {

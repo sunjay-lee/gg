@@ -23,9 +23,10 @@ function normalize(tool, args) {
   if (tool === 'team_external') { const {stamp,...clean}=args; return clean; }
   const explorerControl = tool === 'team_explorer_wait' || tool === 'team_explorer_cancel';
   const fields = tool === 'team_run' ? ['goal', 'role', 'auto_route', 'replace_files', 'candidate', 'files', 'title','implementation','delivery']
-    : tool === 'team_continue' ? ['job_id', 'goal', 'role', 'amend', 'auto_route', 'replace_files', 'candidate', 'files', 'verify_files', 'retry_review','delivery'] : explorerControl ? ['job_id','turn',...(tool==='team_explorer_wait'?['wait_minutes']:[])] : tool === 'team_history' ? ['for_planning'] : ['job_id'];
+    : tool === 'team_continue' ? ['job_id', 'goal', 'role', 'amend', 'auto_route', 'replace_files', 'candidate', 'files', 'verify_files', 'retry_review','delivery'] : explorerControl ? ['job_id','turn',...(tool==='team_explorer_wait'?['wait_minutes']:[])] : tool === 'team_history' ? ['for_planning'] : ['job_id','evidence_id'];
   if (Object.keys(args).some(k => k !== 'stamp' && !fields.includes(k))) fail();
   const { stamp, ...clean } = args;
+  if ('evidence_id' in clean && (typeof clean.evidence_id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(clean.evidence_id)))fail();
   if ('delivery' in clean && !validDelivery(clean,tool==='team_continue')) fail();
   if ('implementation' in clean && (clean.role !== 'designer' || clean.implementation !== true)) fail();
   if ('amend' in clean && typeof clean.amend !== 'boolean') fail();

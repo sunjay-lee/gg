@@ -1,4 +1,4 @@
-import {nativeCommands,hostCommand} from './host-command.mjs';
+import {nativeCommands,hostCommand,commandWarning} from './host-command.mjs';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash,randomUUID} from 'node:crypto';
@@ -24,20 +24,24 @@ function tool(name,description,properties,required){
 // 只在当前工作副本和版本内解释失败。ID 为本次执行生成的日志 ID，不接受其他任务传来的凭证。
 export function verificationFor(checks,version,commit){
   const current=checks.filter(c=>c.version===version&&c.commit===commit);
-  const check=current.findLast(c=>c.status==='completed');
+  const check=current.findLast(c=>c.status==='completed'&&c.verifies&&!c.warning&&!c.superseded);
   const unresolved=current.filter(c=>c.status!=='completed'&&!c.resolution);
   return {check,unresolved,passed:!!check&&!unresolved.length};
 }
 const common=[
   tool('resolve_check','Explain a failed probe or a replaced test after a later relevant success on this version. Use log IDs and explain equivalent coverage. Never dismiss an unresolved failure.',{failed:string,passed:string,reason:string},['failed','passed','reason']),
   ...projectTools.filter(t=>['list_directory','read_file','search_text'].includes(t.name)),
-  tool('run_build_or_test',nativeCommands()?'Run a native shell in the task source copy. Use $GG_BUILD for outputs and generators, $GG_SCRATCH for temp, $GG_PROJECT for host project dependencies. No direct writes to the user project. Use file tools to deliver changes. Set interactive true for stdin.':'Run offline sh in read-only /work. Use /build for persistent outputs and out-of-tree builds, /tmp for temporary files. Check exitCode. No .git. Node, npm and system tools available. For generators copy files to /build first. interactive=true starts a process with stdin; finish it before editing.',{command:string,interactive:{type:'boolean'}},['command']),
+  tool('run_build_or_test',nativeCommands()?'Run Bash in the task source copy. Use $GG_BUILD for outputs and generators, $GG_SCRATCH for temp, $GG_PROJECT for host project dependencies. No direct writes to the user project. Use file tools to deliver changes. Set interactive true for stdin.':'Run offline sh in read-only /work. Use /build for persistent outputs and out-of-tree builds, /tmp for temporary files. Check exitCode. No .git. Node, npm and system tools available. For generators copy files to /build first. interactive=true starts a process with stdin; finish it before editing.',{command:string,interactive:{type:'boolean'},verifies:{type:'string',maxLength:512,description:'For an actual test/build state the acceptance criterion checked. Omit for discovery or setup. Verification pipelines use Bash pipefail. Only a successful check with this field can support verification.'}},['command']),
   tool('command_input','Send input to the current interactive command. Use eof to close stdin, stop to cancel, or omit text to check output.',{text:string,eof:{type:'boolean'},stop:{type:'boolean'}},[]),
   tool('read_log','Read a command log page by log ID (offset in bytes).',{log:string,offset},['log']),
   tool('read_diff','Read the cumulative diff in pages, starting at offset 0. Follow nextOffset until null.',{offset},[]),
 ];
 export const reviewerTools=common;
-export const fixerTools=[...common,
+// 作者可按需查阅工作树交接资料。正式审查始终只看到候选，外部资料不计入候选实测。
+export const fixerTools=[...common.map(t=>!['read_file','list_directory','search_text'].includes(t.name)?t:{
+  ...t,description:t.description+' Default: task copy. Use view=worktree for live reference material only.',
+  parameters:{...t.parameters,properties:{...t.parameters.properties,view:{type:'string',enum:['work','worktree']}}}
+}),
   tool('import_file','Import one generated UTF-8 file from $GG_BUILD into a project path. Test again after importing.',{source:string,path:string,executable:{type:'boolean'}},['source','path']),
   tool('delete_file','Delete a file in the task copy.',{path:string},['path']),
   tool('rename_file','Move a file to a new path in the task copy.',{path:string,to:string},['path','to']),
@@ -107,7 +111,7 @@ async function exportTree(root,commit,src,signal,previous){
   return {paths,metadata,excluded};
 }
 
-async function runCommand({root,src,build,logs,command,commit,signal,session}) {
+async function runCommand({root,src,build,logs,command,commit,signal,session,verifies}) {
   if(typeof command!=='string'||!command.trim()||command.includes('\0')||Buffer.byteLength(command)>8192)throw Error('invalid_command');
   const log=randomUUID();
   const file=createWriteStream(join(logs,log),{flags:'wx',mode:0o600});
@@ -120,8 +124,8 @@ async function runCommand({root,src,build,logs,command,commit,signal,session}) {
     '--ro-bind',src,'/work','--bind',build,'/build','--chdir','/work','--remount-ro','/',
     '--setenv','PATH','/venv/bin:/tools:/usr/bin:/bin','--setenv','HOME','/tmp','--setenv','TMPDIR','/tmp',
     '--setenv','PYTHONPYCACHEPREFIX','/build/.pycache','--setenv','GG_REVISION',commit,'--setenv','GG_BUILD','/build',
-    '/usr/bin/prlimit','--nproc=512','--nofile=4096','--core=0','--','/bin/sh','-c',command];
-  const child=nativeCommands()?hostCommand({root,cwd:src,build,command,signal,interactive:!!session,extra:{GG_REVISION:commit}})
+    '/usr/bin/prlimit','--nproc=512','--nofile=4096','--core=0','--',...(verifies?['/bin/bash','-o','pipefail']:['/bin/sh']),'-c',command];
+  const child=nativeCommands()?hostCommand({root,cwd:src,build,command,signal,pipefail:!!verifies,interactive:!!session,extra:{GG_REVISION:commit}})
     :spawnWorkspace(root,argv,{env,signal},!!session);
   let tail='',bytes=0,last=0;
   if(session){
@@ -146,33 +150,33 @@ async function runCommand({root,src,build,logs,command,commit,signal,session}) {
     const [exitCode,termination]=await closed;
     signal.throwIfAborted();
     if(file.errored)throw file.errored;
-    return {command,commit,log,dependencies:child.dependencies,exitCode,termination,status:exitCode===0?'completed':'failed',
+    return {command,commit,log,verifies,warning:commandWarning(tail,""),dependencies:child.dependencies,exitCode,termination,status:exitCode===0?'completed':'failed',
       stdout:tail,logTruncated:bytes>32*1024*1024,elapsedMs:Math.round(performance.now()-started)};
   } finally {file.end(); if(!file.closed)await once(file,'close');}
 }
 
-export async function openWorkspace({root,stateDir,jobId,commit,baseline,scope,reviewDiff,signal,direct}){
+export async function openWorkspace({root,stateDir,jobId,commit,baseline,scope,reviewDiff,signal,direct,live}){
   const review=reviewDiff!==undefined;
   const dir=join(cacheRoot(stateDir,root),jobId);
   if(dir.startsWith(root+'/')||!/^[0-9a-f-]{36}$/.test(jobId))throw Error('unsafe_cache');
   await privateDir(dir);
   const work=review?join(dir,'review-'+randomUUID()):dir;
-  const src=join(work,'source'),build=join(work,'build'),logs=join(dir,'logs');
+  const copy=join(work,'source'),src=live?root:copy,build=live?live.build:join(work,'build'),logs=join(dir,'logs');
   await privateDir(logs);
   const manifest=join(work,'manifest.json');
   let previous={};
-  if(!review&&!direct){
+  if(!review&&!direct&&!live){
     try {previous=JSON.parse(await readFile(manifest,'utf8'));} catch(e){if(e.code!=='ENOENT')throw e;}
     if(previous.baseline!==baseline||previous.commit!==commit){
       await rm(build,{recursive:true,force:true});previous={};
     }
   }
-  await rm(src,{recursive:true,force:true});
-  await privateDir(src);await privateDir(build);
+  if(!live){await rm(copy,{recursive:true,force:true});await privateDir(copy);}
+  await privateDir(build);
   let listing;
-  try {listing=direct?await direct.load(src):await exportTree(root,commit,src,signal,previous.files??{});}
+  try {listing=live?{paths:[]}:direct?await direct.load(src):await exportTree(root,commit,src,signal,previous.files??{});}
   catch(error){
-    await rm(review?work:src,{recursive:true,force:true});
+    if(!live)await rm(review?work:copy,{recursive:true,force:true});
     throw error;
   }
   const {paths,metadata,excluded}=listing;
@@ -197,6 +201,7 @@ export async function openWorkspace({root,stateDir,jobId,commit,baseline,scope,r
     return true;
   }
   async function unchanged(){
+    if(live)return live.unchanged();
     if(!nativeCommands())return true;
     for(const path of edits)if(!stamps.has(path)&&await lstat(join(src,path)).catch(e=>{if(e.code!=='ENOENT')throw e;}))return false;
     for(const [path,value] of stamps)if(!await matches(path,value).catch(()=>false))return false;
@@ -205,17 +210,25 @@ export async function openWorkspace({root,stateDir,jobId,commit,baseline,scope,r
   if(nativeCommands())for(const path of paths)stamps.set(path,await stamp(path));
   // 命令的工作目录与用户工程分离。只说明执行起点，不能证明任意 Shell 的全部输入都来自该副本。
   function source(){
+    if(live)return {view:'worktree',version,changedCount:edits.size,head:live.head};
     if(direct)return {view:edits.size?'draft':'original_copy',version,changedCount:edits.size};
     return {view:review?'candidate':edits.size?'draft':commit===baseline?'baseline':'candidate_copy',commit,version};
   }
   async function acceptedCheck(result){
     if(!await unchanged()){
       result.status='failed';
-      result.error='Source changed outside file tools. Repeat from the original task. Generate temporary outputs in $GG_BUILD.';
+      result.error=live?'Tracked edits changed outside file tools. Inspect the live files before continuing.':'Source changed outside file tools. Repeat from the original task. Generate temporary outputs in $GG_BUILD.';
     }
     result.source=source();
     checks.push({...result,version});logSources.set(result.log,result.source);
     return result.status==='failed'?{...result,recovery:'After a relevant successful retry call resolve_check with both log IDs and the reason.'}:result;
+  }
+  async function stopRunning(){
+    const pending=running;
+    if(!pending)return;
+    if(pending.child?.stopGroup)pending.child.stopGroup();else pending.child?.kill('SIGKILL');
+    await pending.done;
+    if(running===pending)running=undefined;
   }
   async function advance(args){
     if(!running)throw Error('no_active_command');
@@ -229,6 +242,7 @@ export async function openWorkspace({root,stateDir,jobId,commit,baseline,scope,r
       if(args.eof===true)child.stdin.end();
     }
     const result=await Promise.race([done,sleep(500,undefined,{ref:false})]);
+    if(running?.done!==done)throw Error('no_active_command');
     if(!result)return running.state?.()??{status:'running'};
     running=undefined;
     if(result.error)throw result.error;
@@ -244,7 +258,7 @@ export async function openWorkspace({root,stateDir,jobId,commit,baseline,scope,r
     if(name==='read_diff'){
       const start=args.offset??0;
       if(!Number.isSafeInteger(start)||start<0)throw Error('invalid_offset');
-      const diff=review?reviewDiff:direct?await direct.diff(src,edits):await stagedDiff(root,src,commit,baseline,edits,metadata,callSignal);
+      const diff=live?live.diff():review?reviewDiff:direct?await direct.diff(src,edits):await stagedDiff(root,src,commit,baseline,edits,metadata,callSignal);
       const text=diff.slice(start,start+12000);
       if(start<=covered)covered=Math.max(covered,start+text.length);
       return {text,nextOffset:start+text.length<diff.length?start+text.length:null};
@@ -267,23 +281,40 @@ export async function openWorkspace({root,stateDir,jobId,commit,baseline,scope,r
     if(running)throw Error('finish_command_with_command_input');
     if(name==='resolve_check'){
       const failed=checks.find(c=>c.log===args.failed&&c.version===version&&c.status==='failed');
-      const passed=checks.find(c=>c.log===args.passed&&c.version===version&&c.status==='completed');
+      const passed=checks.find(c=>c.log===args.passed&&c.version===version&&c.status==='completed'&&c.verifies&&!c.warning&&!c.superseded);
       if(!failed||!passed||checks.indexOf(failed)>=checks.indexOf(passed)||failed.error||
         typeof args.reason!=='string'||!args.reason.trim()||args.reason.length>1000)throw Error('invalid_evidence');
       failed.resolution={passed:passed.log,reason:args.reason.trim()};
       return {resolved:failed.log};
     }
     if(name==='run_build_or_test'){
+      if(args.verifies!==undefined&&(typeof args.verifies!=='string'||!args.verifies.trim()||args.verifies.length>512))throw Error('invalid_check');
+
       if(args.interactive===true){
         running={};
-        running.done=runCommand({root,src,build,logs,command:args.command,commit,signal:callSignal,session:running})
+        running.done=runCommand({root,src,build,logs,command:args.command,verifies:args.verifies?.trim(),commit,signal:callSignal,session:running})
           .catch(error=>({error}));
         return advance({});
       }
-      const check=await runCommand({root,src,build,logs,command:args.command,commit,signal:callSignal});
+      const check=await runCommand({root,src,build,logs,command:args.command,verifies:args.verifies?.trim(),commit,signal:callSignal});
       return acceptedCheck(check);
     }
-    if(['read_file','list_directory','search_text'].includes(name))return inspectProject(src,call,callSignal,{paths,truncated:false,limit:64*1024*1024});
+    if(['read_file','list_directory','search_text'].includes(name)){
+      const {view,...params}=args;
+      const request={...call,arguments:JSON.stringify(params)};
+      if(live)return inspectProject(root,request,callSignal);
+      if(view==='worktree'&&!review){
+        const result=await inspectProject(root,request,callSignal);
+        return {...result,source:{view:'worktree',referenceOnly:true}};
+      }
+      if(view!==undefined&&view!=='work')throw Error('unsupported_view');
+      return inspectProject(src,request,callSignal,{paths,truncated:false,limit:64*1024*1024});
+    }
+    if(live){
+      const changed=await live.edit(name,args);
+      for(const path of changed)edits.add(path);
+      return {path:args.path,version:++version};
+    }
     const path=args.path;
     if(!allowedProjectPath(path)||scope&&!scope.includes(path))throw Error('scope_expansion_denied');
     const fresh=p=>allowedProjectPath(p)&&(!scope||scope.includes(p))&&!paths.includes(p)&&
@@ -338,10 +369,15 @@ export async function openWorkspace({root,stateDir,jobId,commit,baseline,scope,r
     return {path,version};
   }
   return {src,edits,checks,source,unchanged,busy:()=>!!running,freeze:id=>stagedDiff(root,src,commit,baseline,edits,metadata,signal,id),covered:()=>covered,version:()=>version,
+    // 追加要求会重启生成。同一源码版本的老检查仍可追溯，但不能替新要求背书。
+    async beginRequest(){
+      await stopRunning();
+      for(const check of checks)check.superseded=true;
+    },
     async lookup(call,callSignal){
       try{
         const result=await lookup(call,callSignal);
-        if(nativeCommands() && result.version && result.path){
+        if(!live && nativeCommands() && result.version && result.path){
           const {path,to}=JSON.parse(call.arguments);
           for(const changed of [path,to].filter(Boolean)){
             if(!paths.includes(changed)){stamps.delete(changed);continue;}
@@ -368,9 +404,9 @@ export async function openWorkspace({root,stateDir,jobId,commit,baseline,scope,r
       await writeFile(manifest,JSON.stringify({baseline,commit:sha,files:metadata}));
     },
     async close(){
-      if(running){if(running.child?.stopGroup)running.child.stopGroup();else running.child?.kill('SIGKILL');await running.done;}
+      await stopRunning();
       // Git 已保存冻结版本。清除源码副本，保留时间戳清单和增量构建产物。
-      await rm(review?work:src,{recursive:true,force:true});
+      if(!live)await rm(review?work:copy,{recursive:true,force:true});
     }
   };
 }

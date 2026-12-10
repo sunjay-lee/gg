@@ -898,14 +898,16 @@ test('optional Observer is selectable in the template editor and saves the nativ
  assert.deepEqual(JSON.parse(JSON.stringify(save.params.arguments.definition.agents)),{observer:{provider:'antigravity',tier:'pro'}});
 });
 
-test('an incomplete Fixer template explains its reviewer dependency before requesting an apply receipt',()=>{
- for(const reviewer of [{provider:'disabled'},{provider:'codex',model:null}]){
+test('in-place Fixer needs its own model and can apply without a Reviewer',()=>{
+ for(const model of ['siwc-model-pro',null]){
+  const reviewer={provider:'disabled'};
   const s=setup(),get=id=>s.elements.get('#'+id);
-  const bindings={...editorReceipt().presets[0].bindings,reviewer,fixer:{provider:'codex',model:'siwc-model-pro'}};
+  const bindings={...editorReceipt().presets[0].bindings,reviewer,fixer:{provider:'codex',model}};
   const fixture={revision:'1'.repeat(64),templates:[{id:'Fixer template',bindings,definition:{base:null,agents:bindings}}]};
   send(s,sample);beginEditor(s,editorReceipt(),fixture);get('template-list').children[0].onclick();
   const before=s.sent.length;get('template-action-apply').onclick();
-  assert.match(get('template-status').textContent,/Fixer.*Reviewer.*具体的 GPT 模型/);
+  if(model){assert.ok(s.sent.length>before);continue;}
+  assert.match(get('template-status').textContent,/Fixer.*具体的 GPT 模型/);
   assert.equal(s.sent.length,before);
  }
 });
@@ -1140,8 +1142,9 @@ test('paged task follows changes on the same lease and discards a page returned 
  function reply(req,revision,rows){pane.recv({id:req.id,result:{_meta:{'gg/historyPage':{job:id,revision,previous:null,lost:false,rows}}}})}
  function row(key,who,text){return {key,who,text}}
  show('r1','running');root.children[1].children[1].children[0].onclick();
- const one=[row('1:0:0','supervisor','查一下')];
+ const one=[row('1:0:0','supervisor','查一下'),row('1:0:1','activity','16:05:22  读取 guide.md')];
  reply(read(),'r1',[...one,row('1:1:0','preview','正在核对')]);assert.match(root.textContent,/正在核对/);
+ assert.match(root.textContent,/读取 guide.md/);
  show('r2','running');const failed=read();
  pane.recv({id:failed.id,error:{code:-32000,message:'temporary error'}});
  show('r2','running');assert.equal(read().id,failed.id);

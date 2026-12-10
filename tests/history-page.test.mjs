@@ -31,3 +31,21 @@ test('steering stays between replies; a final answer replaces the streaming prev
  assert.deepEqual(historyPage(job).rows.map(r=>r.text),['goal 1','progress','extra','final']);
  t.status='failed';delete t.preview;assert.equal(historyPage(job).rows.at(-1).text,'失败');
 });
+
+test('tool activity and public notes retain order across steering and a failed preview',async()=>{
+ const {observeTask,recordTool,taskEvent}=await import('../plugin/mcp/task-activity.mjs');
+ const t=turn(1,'');t.assistantReply.items=[];t.status='running';
+ const job={status:'running',retainedDialogue:{version:1,turns:[t]}};
+ observeTask(job,()=>{});
+ const read={name:'read_file',arguments:JSON.stringify({path:'docs/guide.md'})};
+ recordTool(job,read,{});recordTool(job,read,{});
+ taskEvent(job,{kind:'note',text:'旧版为 29'});
+ t.goal.text+='\nSupervisor update:\n查当前版本';t.goalCuts=[[6,0]];
+ recordTool(job,{name:'project_command',arguments:'{"command":"secret=abc"}'},{exitCode:0});
+ t.preview='初步结果';t.status=job.status='failed';
+ taskEvent(job,{kind:'note',text:'late'});
+ const page=historyPage(job);
+ assert.deepEqual(page.rows.map(r=>r.who),['supervisor','activity','expert','supervisor','activity','partial','status']);
+ assert.match(page.rows[1].text,/docs\/guide.md × 2/);
+ assert.doesNotMatch(JSON.stringify(page),/secret|late/);
+});

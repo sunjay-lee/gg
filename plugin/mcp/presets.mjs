@@ -30,10 +30,10 @@ function draftOK(value) {
   return shape(value, ['preset', 'bindings']) && nameOK(value.preset) &&
     value.preset !== 'default' && bindingsOK(value.bindings);
 }
-// 模板允许分步构建；实际成为派工配置时，Fixer 必须具备明确的生成、复核模型。
+// 原地实现无需绑定复核人。正式候选在派发时单独核验 Reviewer。
 export function canActivateBindings(bindings) {
   return bindings?.fixer?.provider !== 'codex' ||
-    Boolean(bindings.fixer.model && bindings.reviewer?.provider === 'codex' && bindings.reviewer.model);
+    Boolean(bindings.fixer.model);
 }
 export const validTeamSnapshot = value => draftOK(value) && canActivateBindings(value.bindings);
 function normalize(value) {
@@ -110,14 +110,14 @@ export function presetStore(project, stateDir, conversationScope = null) {
       const value = read();
       const entry = value.entries.find(e => e.id === args.preset);
       if (!entry) throw new Error('Unknown preset');
-      if (!canActivateBindings(entry.bindings)) throw Error('Fixer requires exact GPT models for Fixer and Reviewer');
+      if (!canActivateBindings(entry.bindings)) throw Error('Fixer requires an exact GPT model');
       value.preset = args.preset; persist(value);
     },
     save(args) {
       const legacy = shape(args, ['preset', 'models']) && modelsOK(args.models);
       if ((!legacy && !(shape(args, ['preset', 'bindings']) && bindingsOK(args.bindings))) || !nameOK(args.preset) || args.preset === 'default') throw new Error('Invalid model preset');
       const bindings = legacy ? fromModels(args.models) : args.bindings;
-      if (!canActivateBindings(bindings)) throw Error('Fixer requires exact GPT models for Fixer and Reviewer');
+      if (!canActivateBindings(bindings)) throw Error('Fixer requires an exact GPT model');
       const value = read();
       const entry = value.entries.find(e => e.id === args.preset);
       if (entry) entry.bindings = bindings;
